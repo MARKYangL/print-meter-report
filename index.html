@@ -74,7 +74,6 @@
         <button class="primary" id="copyReport">复制日报</button>
         <button class="primary" id="makeImg" style="background:#15803d;border-color:#15803d">生成图片</button>
         <button id="saveTxt">保存为 txt</button>
-        <button id="exportCsv">导出 Excel 明细</button>
       </div>
       <div class="note">
         · 米数 = 排版文件里的页面长度（实际出到 prn 的长度）。<br>
@@ -594,8 +593,6 @@ function download(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 $('saveTxt').onclick = () => download(`${$('date').value || '日报'} 打印米数.txt`, '﻿' + $('report').value.replace(/\n/g, '\r\n'), 'text/plain;charset=utf-8');
-$('exportCsv').onclick = () => {
-  const typeName = { normal: '当天', early: '提前打印', bu: '补图' };
   const rows = [['日期', '机器', '文件名', '组别', '范围', '类型', '米数', '图数', '是否统计']];
   machines.forEach(m => m.files.forEach(f => rows.push([$('date').value, m.name, f.name, f.group || '', f.range || '',
     f.error ? '读取失败' : typeName[f.kind], f.error ? '' : fmt(f.meters), f.images || '', f.on ? '是' : '否'])));
