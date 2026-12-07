@@ -840,12 +840,25 @@ function rate(done, total, st) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function ghPut(path, obj, msg) {
-  const old = await gh(path).catch(() => null);
-  return gh(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: msg, content: b64e(await seal(obj)), ...(old && old.sha ? { sha: old.sha } : {}) }) });
+// GitHub 同一时间只能写一笔，几台电脑同时写会返回 409：本机的写操作排队，遇到 409 等一下再试
+let ghQ = Promise.resolve();
+function ghWrite(fn) {
+  const run = async () => {
+    for (let i = 0; ; i++) {
+      try { return await fn(); }
+      catch (e) { if (i >= 5 || ![409, 422, 500, 502, 503].includes(e.status)) throw e; await sleep(400 + Math.random() * 800 * (i + 1)); }
+    }
+  };
+  const p = ghQ.then(run, run); ghQ = p.catch(() => {}); return p;
 }
-async function ghDel(path, sha) { try { await gh(path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'done', sha }) }); } catch {} }
+function ghPut(path, obj, msg) {
+  return ghWrite(async () => {
+    const old = await gh(path).catch(() => null);
+    return gh(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg, content: b64e(await seal(obj)), ...(old && old.sha ? { sha: old.sha } : {}) }) });
+  });
+}
+async function ghDel(path, sha) { try { await ghWrite(() => gh(path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'done', sha }) })); } catch {} }
 const P = (...a) => `contents/data/${SY.gid}/` + a.map(encodeURIComponent).join('/');
 
 // 在线：每 4 分钟报一次到
