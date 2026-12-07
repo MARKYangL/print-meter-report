@@ -963,7 +963,7 @@ async function sendFiles(peer, files) {
     j.active = true; j.last = Date.now();
     let sent = 0, recv = 0, okRes; const t0 = Date.now(), rs = {};
     const okP = new Promise(r => okRes = r);
-    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); j.last = Date.now(); if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; okRes(); } else if (c.t === 'cancel') j.abort('对方取消了'); };
+    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); j.last = Date.now(); if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; okRes(); } else if (c.t === 'cancel') j.abort(c.why && c.why !== '已取消' ? '对方没存成功：' + c.why : '对方取消了'); };
     ui = setInterval(() => { const d = recv;
       prog(`正在发给「${peer.name}」：${human(d)} / ${human(total)}`, d / total, rate(d, total, rs)); }, 400);
     for (const f of files) {
@@ -994,7 +994,20 @@ async function sendFiles(peer, files) {
 // 自动接收：记住信任的电脑
 FT.auto = new Set(); try { FT.auto = new Set(JSON.parse(localStorage.getItem('mishu-ft-auto') || '[]')); } catch {}
 const saveAuto = () => { try { localStorage.setItem('mishu-ft-auto', JSON.stringify([...FT.auto])); } catch {} };
+// 保存的文件夹还在不在（可能被删了、改名或移走了）
+async function dirOk(d) { try { for await (const _ of d.keys()) break; return true; } catch { return false; } }
+function fsErr(e) {
+  const n = e && e.name;
+  if (n === 'NotFoundError') return '保存的文件夹找不到了（可能被删除、改名或移走了），下次接收时重新选一个文件夹';
+  if (n === 'NotAllowedError' || n === 'SecurityError') return '浏览器不让写入这个文件夹，下次接收时点允许，或换一个文件夹';
+  if (n === 'NoModificationAllowedError' || n === 'InvalidStateError') return '有个同名文件正被别的软件打开（比如排版/打印软件），关掉它或换个文件夹再收';
+  if (n === 'QuotaExceededError') return '磁盘空间不够了';
+  if (n === 'TypeError' && /name/i.test(e.message)) return '文件名里有 Windows 不允许的字符';
+  return (e && e.message) || String(e);
+}
+async function forgetDir() { FT.dir = null; try { await idb('readwrite', st => st.delete('dir')); } catch {} }
 async function onOffer(m) {
+  if (FT.dir && !(await dirOk(FT.dir))) { await forgetDir(); FT.dirLost = true; }
   if (FT.auto.has(m.from) && FT.dir) {
     let ok = false; try { ok = await FT.dir.queryPermission({ mode: 'readwrite' }) === 'granted'; } catch {}
     if (ok) { prog(`自动接收「${m.fromName}」的 ${m.count} 个文件（${human(m.total)}），存到「${FT.dir.name}」`, 0); receive(m, FT.dir); return; }
@@ -1009,7 +1022,7 @@ async function onOffer(m) {
     if (!window.showDirectoryPicker) { $('ftInMsg').textContent = '这个浏览器不能选文件夹，文件会逐个下载到「下载」文件夹（建议用 Edge 或 Chrome）。'; return; }
     $('ftInMsg').innerHTML = FT.dir
       ? `保存到：<b>「${esc(FT.dir.name)}」</b>　<a href="#" id="ftChange">换一个文件夹</a>`
-      : '点「接受」后选一个保存的文件夹。<br><b>不能直接选 C 盘、桌面或「下载」本身</b>（浏览器不让），先在里面<b>新建一个文件夹</b>（比如「收到的文件」）再选它。以后会记住，不用每次选。';
+      : (FT.dirLost ? '<b style="color:#c2410c">之前保存的文件夹找不到了（被删除或改名了），请重新选一个。</b><br>' : '') + '点「接受」后选一个保存的文件夹。<br><b>不能直接选 C 盘、桌面或「下载」本身</b>（浏览器不让），先在里面<b>新建一个文件夹</b>（比如「收到的文件」）再选它。以后会记住，不用每次选。';
     const c = $('ftChange'); if (c) c.onclick = async e => { e.preventDefault(); const d = await pickDir(); if (d) { FT.dir = d; showMsg(); } };
   };
   showMsg(); dlg.showModal();
@@ -1019,9 +1032,10 @@ async function onOffer(m) {
     if (window.showDirectoryPicker) {
       dir = FT.dir;
       if (dir) try { if (await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') dir = null; } catch { dir = null; }
+      if (dir && !(await dirOk(dir))) { await forgetDir(); dir = null; }
       if (!dir) dir = await pickDir();
       if (!dir) return;
-      FT.dir = dir;
+      FT.dir = dir; FT.dirLost = false;
       if ($('ftAuto').checked) FT.auto.add(m.from); else FT.auto.delete(m.from); saveAuto();
     }
     dlg.close(); receive(m, dir);
@@ -1040,7 +1054,7 @@ async function receive(m, dir) {
   let got = 0, cur = null, count = 0, t0 = 0, lastUi = 0, chan = null; const rs = {};
   const j = mkJob(pc); j.active = true;
   j.onAbort = msg => {
-    if (chan && chan.readyState === 'open') try { chan.send(JSON.stringify({ t: 'cancel' })); } catch {}
+    if (chan && chan.readyState === 'open') try { chan.send(JSON.stringify({ t: 'cancel', why: msg })); } catch {}
     if (cur && cur.w) cur.w.abort().catch(() => {});
     prog((msg === '已取消' ? '已取消接收' : '接收中断：' + msg) + (count ? `（已收完 ${count} 个文件）` : ''), 0); setTimeout(() => prog(''), 12000);
   };
@@ -1074,7 +1088,7 @@ async function receive(m, dir) {
         got += data.byteLength;
         if (Date.now() - lastUi > 300 || got === m.total) lastUi = Date.now(), ch.send(JSON.stringify({ t: 'got', n: got })), prog(`正在收「${m.fromName}」的文件：${human(got)} / ${human(m.total)}`, got / m.total, rate(got, m.total, rs));
       }
-    }).catch(err => j.abort(err.message)); };
+    }).catch(err => { if (err && err.name === 'NotFoundError') forgetDir(); j.abort(fsErr(err)); }); };
   };
   try {
     await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
