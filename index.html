@@ -106,7 +106,8 @@
   <label style="font-size:14px;display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="ftAuto" checked> <span id="ftAutoText"></span></label>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="ftNo">拒绝</button><button id="ftYes" class="primary">接受</button></div>
 </dialog>
-<div id="ftBox" style="display:none;position:fixed;right:16px;bottom:16px;width:min(380px,90vw);background:var(--card,#fff);border:1px solid #d0d5dc;border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:50">
+<div id="ftBox" style="display:none;position:fixed;right:16px;bottom:16px;width:min(380px,90vw);background:var(--card,#fff);border:1px solid #d0d5dc;border-radius:10px;padding:12px 40px 12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:50">
+  <button id="ftStop" title="取消" style="position:absolute;right:8px;top:8px;padding:2px 8px;font-size:13px">取消</button>
   <div id="ftBoxText" style="font-size:14px"></div>
   <div id="ftBoxStat" style="font-size:20px;font-weight:600;margin-top:6px;display:none"></div>
   <div style="height:6px;background:#e5e8ec;border-radius:3px;margin-top:8px;overflow:hidden"><div id="ftBar" style="height:100%;width:0;background:#2563eb;transition:width .3s"></div></div>
@@ -879,6 +880,7 @@ async function checkInbox() {
     ghDel(P('inbox', FT.id, it.name), it.sha);
     if (!m || Date.now() - (m.t || 0) > 10 * 60e3) continue;
     if (m.type === 'offer') onOffer(m);
+    else if (m.type === 'cancel') onCancel(m);
     else if (FT.pending.has(m.id)) FT.pending.get(m.id)(m);
   }
 }
@@ -906,6 +908,26 @@ function prog(text, frac, stat) {
   $('ftBoxText').textContent = text; $('ftBar').style.width = Math.round((frac || 0) * 100) + '%';
 }
 
+// 一次传输：可以取消；对方刷新/关网页/没反应时自动停下
+FT.jobs = new Set();
+function mkJob(pc) {
+  let rej; const j = { pc, done: false, dead: new Promise((_, r) => rej = r), last: Date.now(), onAbort: null,
+    abort(msg) { if (j.done) return; j.done = true; try { j.onAbort && j.onAbort(msg); } catch {} setTimeout(() => { try { pc.close(); } catch {} }, 300); FT.jobs.delete(j); rej(new Error(msg)); },
+    finish() { j.done = true; FT.jobs.delete(j); } };
+  j.dead.catch(() => {}); FT.jobs.add(j);
+  pc.addEventListener('connectionstatechange', () => {
+    if (pc.connectionState === 'failed') j.abort('连接断开了（对方可能刷新或关了网页）');
+    if (pc.connectionState === 'disconnected') setTimeout(() => pc.connectionState !== 'connected' && j.abort('连接断开了（对方可能刷新或关了网页）'), 5000);
+  });
+  j.watch = setInterval(() => { if (j.done) return clearInterval(j.watch); if (j.active && Date.now() - j.last > 30000) j.abort('对方 30 秒没反应，已停止（可能刷新了网页）'); }, 2000);
+  return j;
+}
+const race = (j, p) => Promise.race([p, j.dead]);
+$('ftStop').onclick = () => { if (FT.jobs.size) [...FT.jobs].forEach(j => j.abort('已取消')); else prog(''); };
+function onCancel(m) {
+  if (FT.inOffer === m.id && $('ftIn').open) { $('ftIn').close(); prog('对方取消了发送', 0); setTimeout(() => prog(''), 6000); }
+}
+
 // ---- 发送
 async function sendFiles(peer, files) {
   const id = 'x' + Date.now();
@@ -913,18 +935,22 @@ async function sendFiles(peer, files) {
   const pc = new RTCPeerConnection(ICE);
   const ch = pc.createDataChannel('files', { ordered: true });
   ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = 1 << 20; let ui = 0;
+  const j = mkJob(pc); let asked = false;
+  j.onAbort = () => { clearInterval(ui); if (ch.readyState === 'open') try { ch.send(JSON.stringify({ t: 'cancel' })); } catch {} else if (asked) send(peer.id, { type: 'cancel', id, t: Date.now() }).catch(() => {}); };
   try {
     await pc.setLocalDescription(await pc.createOffer()); await gathered(pc);
     prog(`等待「${peer.name}」接受…`, 0);
     await send(peer.id, { type: 'offer', id, from: FT.id, fromName: FT.name, sdp: pc.localDescription.sdp, t: Date.now(),
       count: files.length, total, top: [...new Set(files.map(f => f.path.split('/')[0]))].slice(0, 6) });
-    const ans = await waitReply(id, 5 * 60e3);
+    asked = true;
+    const ans = await race(j, waitReply(id, 5 * 60e3)); asked = false;
     if (ans.type !== 'answer') throw new Error(`「${peer.name}」拒绝了`);
     await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
-    await Promise.race([new Promise(r => ch.onopen = r), sleep(20000).then(() => { throw new Error('两台电脑连不上：要在同一个局域网（同一个路由器）里'); })]);
+    await race(j, Promise.race([new Promise(r => ch.onopen = r), sleep(20000).then(() => { throw new Error('两台电脑连不上：要在同一个局域网（同一个路由器）里'); })]));
+    j.active = true; j.last = Date.now();
     let sent = 0, recv = 0, okRes; const t0 = Date.now(), rs = {};
     const okP = new Promise(r => okRes = r);
-    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; okRes(); } };
+    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); j.last = Date.now(); if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; okRes(); } else if (c.t === 'cancel') j.abort('对方取消了'); };
     ui = setInterval(() => { const d = recv;
       prog(`正在发给「${peer.name}」：${human(d)} / ${human(total)}`, d / total, rate(d, total, rs)); }, 400);
     for (const f of files) {
@@ -933,8 +959,9 @@ async function sendFiles(peer, files) {
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
         for (let o = 0; o < value.byteLength; o += 65536) {
+          if (j.done) await j.dead;
           if (ch.readyState !== 'open') throw new Error('连接断开了');
-          if (ch.bufferedAmount > (8 << 20)) await new Promise(r => { ch.onbufferedamountlow = () => { ch.onbufferedamountlow = null; r(); }; });
+          if (ch.bufferedAmount > (8 << 20)) await race(j, new Promise(r => { ch.onbufferedamountlow = () => { ch.onbufferedamountlow = null; r(); }; }));
           const part = value.subarray(o, Math.min(o + 65536, value.byteLength));
           ch.send(part.slice().buffer); sent += part.byteLength;
         }
@@ -942,11 +969,11 @@ async function sendFiles(peer, files) {
       ch.send(JSON.stringify({ t: 'end' }));
     }
     ch.send(JSON.stringify({ t: 'done' }));
-    await Promise.race([okP, new Promise((_, rej) => ch.addEventListener('close', () => rej(new Error('连接断开了'))))]);
-    clearInterval(ui);
+    await race(j, Promise.race([okP, new Promise((_, rej) => ch.addEventListener('close', () => rej(new Error('连接断开了'))))]));
+    clearInterval(ui); j.finish();
     const used = (Date.now() - t0) / 1000;
     prog(`已发给「${peer.name}」：${files.length} 个文件，${human(total)}`, 1, `用时 ${dur(used)}，平均 ${human(total / Math.max(0.5, used))}/秒`); setTimeout(() => prog(''), 8000);
-  } catch (e) { clearInterval(ui); prog('发送失败：' + e.message, 0); setTimeout(() => prog(''), 12000); }
+  } catch (e) { clearInterval(ui); j.abort(e.message); prog(e.message === '已取消' ? '已取消发送' : '发送失败：' + e.message, 0); setTimeout(() => prog(''), 12000); }
   finally { setTimeout(() => pc.close(), 3000); }
 }
 
@@ -959,6 +986,7 @@ async function onOffer(m) {
     let ok = false; try { ok = await FT.dir.queryPermission({ mode: 'readwrite' }) === 'granted'; } catch {}
     if (ok) { prog(`自动接收「${m.fromName}」的 ${m.count} 个文件（${human(m.total)}），存到「${FT.dir.name}」`, 0); receive(m, FT.dir); return; }
   }
+  FT.inOffer = m.id;
   $('ftAutoText').textContent = `以后「${m.fromName}」发来的直接接收，不用再点`;
   $('ftAuto').checked = true; $('ftAuto').parentElement.style.display = window.showDirectoryPicker ? '' : 'none';
   $('ftInText').textContent = `「${m.fromName}」想发给你 ${m.count} 个文件，共 ${human(m.total)}`;
@@ -972,7 +1000,7 @@ async function onOffer(m) {
     const c = $('ftChange'); if (c) c.onclick = async e => { e.preventDefault(); const d = await pickDir(); if (d) { FT.dir = d; showMsg(); } };
   };
   showMsg(); dlg.showModal();
-  $('ftNo').onclick = () => { dlg.close(); send(m.from, { type: 'reject', id: m.id, t: Date.now() }); };
+  $('ftNo').onclick = () => { FT.inOffer = null; dlg.close(); send(m.from, { type: 'reject', id: m.id, t: Date.now() }); };
   $('ftYes').onclick = async () => {
     let dir = null;
     if (window.showDirectoryPicker) {
@@ -996,7 +1024,13 @@ async function pickDir() {
 }
 async function receive(m, dir) {
   const pc = new RTCPeerConnection(ICE);
-  let got = 0, cur = null, count = 0, t0 = 0, lastUi = 0; const rs = {};
+  let got = 0, cur = null, count = 0, t0 = 0, lastUi = 0, chan = null; const rs = {};
+  const j = mkJob(pc); j.active = true;
+  j.onAbort = msg => {
+    if (chan && chan.readyState === 'open') try { chan.send(JSON.stringify({ t: 'cancel' })); } catch {}
+    if (cur && cur.w) cur.w.abort().catch(() => {});
+    prog((msg === '已取消' ? '已取消接收' : '接收中断：' + msg) + (count ? `（已收完 ${count} 个文件）` : ''), 0); setTimeout(() => prog(''), 12000);
+  };
   let chain = Promise.resolve();
   const open = async path => {
     const parts = path.split('/').filter(p => p && p !== '..' && p !== '.');
@@ -1005,17 +1039,19 @@ async function receive(m, dir) {
     return { w: await (await d.getFileHandle(parts[parts.length - 1], { create: true })).createWritable() };
   };
   pc.ondatachannel = ({ channel: ch }) => {
-    ch.binaryType = 'arraybuffer';
-    ch.onmessage = e => { const data = e.data; chain = chain.then(async () => {
+    ch.binaryType = 'arraybuffer'; chan = ch;
+    ch.onmessage = e => { const data = e.data; j.last = Date.now(); chain = chain.then(async () => {
+      if (j.done) return;
       if (typeof data === 'string') {
         const c = JSON.parse(data);
+        if (c.t === 'cancel') return j.abort('对方取消了');
         if (c.t === 'file') { if (!t0) t0 = Date.now(); cur = await open(c.path); }
         else if (c.t === 'end') {
           if (cur.w) await cur.w.close();
           else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(cur.chunks)); a.download = cur.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
           cur = null; count++;
         } else if (c.t === 'done') {
-          ch.send(JSON.stringify({ t: 'ok' }));
+          ch.send(JSON.stringify({ t: 'ok' })); j.finish();
           const used = (Date.now() - t0) / 1000;
           prog(`收到「${m.fromName}」的 ${count} 个文件，${human(got)}${dir ? '，已存到「' + dir.name + '」' : ''}`, 1, `用时 ${dur(used)}，平均 ${human(got / Math.max(0.5, used))}/秒`);
           setTimeout(() => { prog(''); pc.close(); }, 10000);
@@ -1025,14 +1061,15 @@ async function receive(m, dir) {
         got += data.byteLength;
         if (Date.now() - lastUi > 300 || got === m.total) lastUi = Date.now(), ch.send(JSON.stringify({ t: 'got', n: got })), prog(`正在收「${m.fromName}」的文件：${human(got)} / ${human(m.total)}`, got / m.total, rate(got, m.total, rs));
       }
-    }).catch(err => prog('接收失败：' + err.message, 0)); };
+    }).catch(err => j.abort(err.message)); };
   };
   try {
     await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
     await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc);
     prog(`正在连接「${m.fromName}」…`, 0);
     await send(m.from, { type: 'answer', id: m.id, sdp: pc.localDescription.sdp, t: Date.now() });
-  } catch (e) { prog('接收失败：' + e.message, 0); }
+    j.last = Date.now() + 15000; // 连接最多等 45 秒
+  } catch (e) { j.abort(e.message); }
 }
 
 // ---- 发送面板
