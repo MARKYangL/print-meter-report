@@ -103,6 +103,7 @@
   <b style="font-size:17px" id="ftInText"></b>
   <p id="ftInSub" style="font-size:13px;color:var(--muted);margin:8px 0"></p>
   <p id="ftInMsg" style="font-size:13px;margin:8px 0;line-height:1.6"></p>
+  <label style="font-size:14px;display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="ftAuto" checked> <span id="ftAutoText"></span></label>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="ftNo">拒绝</button><button id="ftYes" class="primary">接受</button></div>
 </dialog>
 <div id="ftBox" style="display:none;position:fixed;right:16px;bottom:16px;width:min(380px,90vw);background:var(--card,#fff);border:1px solid #d0d5dc;border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:50">
@@ -950,7 +951,16 @@ async function sendFiles(peer, files) {
 }
 
 // ---- 接收
-function onOffer(m) {
+// 自动接收：记住信任的电脑
+FT.auto = new Set(); try { FT.auto = new Set(JSON.parse(localStorage.getItem('mishu-ft-auto') || '[]')); } catch {}
+const saveAuto = () => { try { localStorage.setItem('mishu-ft-auto', JSON.stringify([...FT.auto])); } catch {} };
+async function onOffer(m) {
+  if (FT.auto.has(m.from) && FT.dir) {
+    let ok = false; try { ok = await FT.dir.queryPermission({ mode: 'readwrite' }) === 'granted'; } catch {}
+    if (ok) { prog(`自动接收「${m.fromName}」的 ${m.count} 个文件（${human(m.total)}），存到「${FT.dir.name}」`, 0); receive(m, FT.dir); return; }
+  }
+  $('ftAutoText').textContent = `以后「${m.fromName}」发来的直接接收，不用再点`;
+  $('ftAuto').checked = true; $('ftAuto').parentElement.style.display = window.showDirectoryPicker ? '' : 'none';
   $('ftInText').textContent = `「${m.fromName}」想发给你 ${m.count} 个文件，共 ${human(m.total)}`;
   $('ftInSub').textContent = '里面有：' + m.top.join('、') + (m.top.length >= 6 ? ' 等' : '');
   const dlg = $('ftIn');
@@ -971,6 +981,7 @@ function onOffer(m) {
       if (!dir) dir = await pickDir();
       if (!dir) return;
       FT.dir = dir;
+      if ($('ftAuto').checked) FT.auto.add(m.from); else FT.auto.delete(m.from); saveAuto();
     }
     dlg.close(); receive(m, dir);
   };
@@ -1029,9 +1040,10 @@ function ftRender() {
   const total = FT.files.reduce((s, f) => s + f.file.size, 0);
   const tops = [...new Set(FT.files.map(f => f.path.split('/')[0]))];
   $('ftList').textContent = FT.files.length ? `已选 ${FT.files.length} 个文件，共 ${human(total)}：${tops.slice(0, 8).join('、')}${tops.length > 8 ? ' 等' : ''}` : '还没选文件';
-  $('ftPeers').innerHTML = FT.peers.length ? FT.peers.map(p => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="radio" name="ftTo" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join('')
+  $('ftPeers').innerHTML = FT.peers.length ? FT.peers.map(p => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0"><label style="display:flex;gap:8px;align-items:center"><input type="radio" name="ftTo" value="${esc(p.id)}"> ${esc(p.name)}</label><label style="font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center"><input type="checkbox" class="ftAutoP" data-id="${esc(p.id)}" ${FT.auto.has(p.id) ? 'checked' : ''}> 它发来的自动接收</label></div>`).join('')
     : '<div style="color:var(--muted);font-size:13px">同组里还没有别的电脑在线。对方要打开这个网页，并且用同一个组密码设置好同步。</div>';
   $('ftGo').disabled = !FT.files.length;
+  document.querySelectorAll('.ftAutoP').forEach(c => c.onchange = () => { if (c.checked) FT.auto.add(c.dataset.id); else FT.auto.delete(c.dataset.id); saveAuto(); });
 }
 $('ftBtn').onclick = async () => {
   if (!SY.key) { alert('先点「☁ 同步设置」填好组密码，同组的电脑才能互相传文件。'); return; }
