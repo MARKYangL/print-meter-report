@@ -102,7 +102,7 @@
 <dialog id="ftIn">
   <b style="font-size:17px" id="ftInText"></b>
   <p id="ftInSub" style="font-size:13px;color:var(--muted);margin:8px 0"></p>
-  <p id="ftInMsg" style="font-size:13px;margin:8px 0"></p>
+  <p id="ftInMsg" style="font-size:13px;margin:8px 0;line-height:1.6"></p>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="ftNo">拒绝</button><button id="ftYes" class="primary">接受</button></div>
 </dialog>
 <div id="ftBox" style="display:none;position:fixed;right:16px;bottom:16px;width:min(380px,90vw);background:var(--card,#fff);border:1px solid #d0d5dc;border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:50">
@@ -938,14 +938,35 @@ async function sendFiles(peer, files) {
 function onOffer(m) {
   $('ftInText').textContent = `「${m.fromName}」想发给你 ${m.count} 个文件，共 ${human(m.total)}`;
   $('ftInSub').textContent = '里面有：' + m.top.join('、') + (m.top.length >= 6 ? ' 等' : '');
-  $('ftInMsg').textContent = window.showDirectoryPicker ? '点「接受」后选一个文件夹，文件会按原来的文件夹结构存进去。' : '这个浏览器不能选文件夹，文件会逐个下载到「下载」文件夹（建议用 Edge 或 Chrome）。';
-  const dlg = $('ftIn'); dlg.showModal();
+  const dlg = $('ftIn');
+  const showMsg = () => {
+    if (!window.showDirectoryPicker) { $('ftInMsg').textContent = '这个浏览器不能选文件夹，文件会逐个下载到「下载」文件夹（建议用 Edge 或 Chrome）。'; return; }
+    $('ftInMsg').innerHTML = FT.dir
+      ? `保存到：<b>「${esc(FT.dir.name)}」</b>　<a href="#" id="ftChange">换一个文件夹</a>`
+      : '点「接受」后选一个保存的文件夹。<br><b>不能直接选 C 盘、桌面或「下载」本身</b>（浏览器不让），先在里面<b>新建一个文件夹</b>（比如「收到的文件」）再选它。以后会记住，不用每次选。';
+    const c = $('ftChange'); if (c) c.onclick = async e => { e.preventDefault(); const d = await pickDir(); if (d) { FT.dir = d; showMsg(); } };
+  };
+  showMsg(); dlg.showModal();
   $('ftNo').onclick = () => { dlg.close(); send(m.from, { type: 'reject', id: m.id, t: Date.now() }); };
   $('ftYes').onclick = async () => {
     let dir = null;
-    if (window.showDirectoryPicker) { try { dir = await showDirectoryPicker({ mode: 'readwrite', id: 'mishu-recv' }); } catch { return; } }
+    if (window.showDirectoryPicker) {
+      dir = FT.dir;
+      if (dir) try { if (await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') dir = null; } catch { dir = null; }
+      if (!dir) dir = await pickDir();
+      if (!dir) return;
+      FT.dir = dir;
+    }
     dlg.close(); receive(m, dir);
   };
+}
+// 记住接收文件夹（存在浏览器里）
+const idb = (mode, fn) => new Promise((res, rej) => { const o = indexedDB.open('mishu-ft', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv');
+  o.onsuccess = () => { const t = o.result.transaction('kv', mode); const r = fn(t.objectStore('kv')); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }; o.onerror = () => rej(o.error); });
+idb('readonly', st => st.get('dir')).then(d => { if (d) FT.dir = d; }).catch(() => {});
+async function pickDir() {
+  try { const d = await showDirectoryPicker({ mode: 'readwrite', id: 'mishu-recv', startIn: 'desktop' }); idb('readwrite', st => st.put(d, 'dir')).catch(() => {}); return d; }
+  catch { return null; }
 }
 async function receive(m, dir) {
   const pc = new RTCPeerConnection(ICE);
