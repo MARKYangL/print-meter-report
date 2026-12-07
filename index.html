@@ -58,6 +58,7 @@
     <label>上班 <input type="time" id="tIn"></label>
     <label>下班 <input type="time" id="tOut"></label>
     <button id="syncBtn">☁ 同步设置</button>
+    <button id="ftBtn">📁 传文件</button>
     <span id="syncState" style="font-size:13px;color:var(--muted)">未开启同步</span>
     <button id="pasteBtn">粘贴另一台数据</button>
     <button id="addMachine">+ 添加机器</button>
@@ -85,6 +86,28 @@
       </div>
     </div>
   </div>
+</div>
+<dialog id="ftDlg">
+  <b style="font-size:17px">传文件给同组的电脑</b>
+  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">两台电脑在同一个局域网里直接传，不经过网上，不限大小。对方电脑要开着这个网页。</p>
+  <label style="font-size:14px">这台电脑叫 <input id="ftName" type="text" style="width:140px"></label>
+  <div style="margin:12px 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center"><b>发给</b><button id="ftRefresh" style="padding:3px 10px;font-size:13px">刷新</button></div>
+  <div id="ftPeers"></div>
+  <div style="margin:12px 0 6px;font-size:14px"><b>要发的文件</b></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ftAddDir">+ 添加文件夹</button><button id="ftAddFiles">+ 添加文件</button><button id="ftClear">清空</button></div>
+  <div id="ftList" style="font-size:13px;color:var(--muted);margin-top:8px"></div>
+  <input id="ftDirIn" type="file" webkitdirectory hidden><input id="ftFileIn" type="file" multiple hidden>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button id="ftClose">关闭</button><button id="ftGo" class="primary">发送</button></div>
+</dialog>
+<dialog id="ftIn">
+  <b style="font-size:17px" id="ftInText"></b>
+  <p id="ftInSub" style="font-size:13px;color:var(--muted);margin:8px 0"></p>
+  <p id="ftInMsg" style="font-size:13px;margin:8px 0"></p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="ftNo">拒绝</button><button id="ftYes" class="primary">接受</button></div>
+</dialog>
+<div id="ftBox" style="display:none;position:fixed;right:16px;bottom:16px;width:min(380px,90vw);background:var(--card,#fff);border:1px solid #d0d5dc;border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:50">
+  <div id="ftBoxText" style="font-size:14px"></div>
+  <div style="height:6px;background:#e5e8ec;border-radius:3px;margin-top:8px;overflow:hidden"><div id="ftBar" style="height:100%;width:0;background:#2563eb;transition:width .3s"></div></div>
 </div>
 <dialog id="syncDlg">
   <b style="font-size:17px">两台电脑自动同步</b>
@@ -737,10 +760,11 @@ function syncDay() {
 }
 async function startSync() {
   clearInterval(SY.poll);
-  if (!SY.cfg || !SY.cfg.pass) { SY.cfg = SY.cfg && SY.cfg.pass ? SY.cfg : null; syState('未开启同步'); return; }
+  if (!SY.cfg || !SY.cfg.pass) { SY.cfg = SY.cfg && SY.cfg.pass ? SY.cfg : null; SY.key = null; ftStop(); syState('未开启同步'); return; }
   const g = await groupOf(SY.cfg.pass); SY.gid = g.gid; SY.key = g.key;
   SY.day = ''; syncDay();
   SY.poll = setInterval(() => { if (!document.hidden) pull(); }, 20000);
+  ftStart();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.cfg) pull(); });
 function openSync(pre) {
@@ -793,6 +817,206 @@ $('syncSave').onclick = async () => {
     await SY.loading;
     local.forEach(m => { if (!m.synced && m.files.length) markDirty(m); });   // 开同步前已经拖进来的，传上去
   } catch (e) { msg.style.color = '#c2410c'; msg.textContent = '连接失败：' + e.message; }
+};
+
+// ---------- 传文件：同组电脑之间局域网直传（GitHub 只用来互相打招呼） ----------
+const FT = { id: '', name: '', peers: [], timer: null, presT: null, etag: '', seen: new Set(), pending: new Map(), files: [], busy: false };
+try { FT.id = localStorage.getItem('mishu-dev-id') || ''; FT.name = localStorage.getItem('mishu-dev-name') || ''; } catch {}
+if (!FT.id) { FT.id = 'd' + Math.random().toString(36).slice(2, 10); try { localStorage.setItem('mishu-dev-id', FT.id); } catch {} }
+if (!FT.name) FT.name = '电脑-' + FT.id.slice(1, 5);
+const ICE = { iceServers: [{ urls: 'stun:stun.miwifi.com:3478' }] };
+const human = n => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function ghPut(path, obj, msg) {
+  const old = await gh(path).catch(() => null);
+  return gh(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: msg, content: b64e(await seal(obj)), ...(old && old.sha ? { sha: old.sha } : {}) }) });
+}
+async function ghDel(path, sha) { try { await gh(path, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'done', sha }) }); } catch {} }
+const P = (...a) => `contents/data/${SY.gid}/` + a.map(encodeURIComponent).join('/');
+
+// 在线：每 4 分钟报一次到
+async function announce() {
+  if (!SY.key) return;
+  try { await ghPut(P('peers', FT.id + '.json'), { name: FT.name, t: Date.now() }, 'online'); } catch {}
+  // 收件箱放一个占位文件，没新消息时 GitHub 回 304，不占用次数
+  if (FT.kept !== SY.gid) try { if (!await gh(P('inbox', FT.id, '_keep.json'))) await ghPut(P('inbox', FT.id, '_keep.json'), {}, 'keep'); FT.kept = SY.gid; } catch {}
+}
+async function loadPeers() {
+  const list = await gh(P('peers')).catch(() => null) || [];
+  const out = [];
+  for (const it of list) {
+    const id = it.name.replace(/\.json$/, ''); if (id === FT.id) continue;
+    try { const d = await gh(P('peers', it.name)); const v = await unseal(b64d(d.content)); if (Date.now() - v.t < 15 * 60e3) out.push({ id, name: v.name, t: v.t }); } catch {}
+  }
+  FT.peers = out.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
+  return FT.peers;
+}
+async function send(to, msg) { await ghPut(P('inbox', to, 'm' + Date.now() + Math.random().toString(36).slice(2, 6) + '.json'), msg, 'msg'); }
+// 收件箱：每 6 秒看一次（没变化时 GitHub 返回 304，不占额度）
+async function checkInbox() {
+  if (!SY.key) return;
+  const r = await fetch(`https://api.github.com/repos/${SY.cfg.repo}/${P('inbox', FT.id)}`, { cache: 'no-store',
+    headers: { Authorization: `Bearer ${SY.cfg.token}`, Accept: 'application/vnd.github+json', ...(FT.etag ? { 'If-None-Match': FT.etag } : {}) } }).catch(() => null);
+  if (!r || r.status === 304 || r.status === 404 || !r.ok) return;
+  FT.etag = r.headers.get('ETag') || '';
+  for (const it of await r.json()) {
+    if (it.name[0] === '_' || FT.seen.has(it.sha)) continue; FT.seen.add(it.sha);
+    let m = null;
+    try { const d = await gh(P('inbox', FT.id, it.name)); m = await unseal(b64d(d.content)); } catch {}
+    ghDel(P('inbox', FT.id, it.name), it.sha);
+    if (!m || Date.now() - (m.t || 0) > 10 * 60e3) continue;
+    if (m.type === 'offer') onOffer(m);
+    else if (FT.pending.has(m.id)) FT.pending.get(m.id)(m);
+  }
+}
+function ftStart() {
+  ftStop(); if (!SY.key) return;
+  announce(); FT.presT = setInterval(announce, 4 * 60e3);
+  checkInbox(); FT.timer = setInterval(() => { if (!document.hidden || FT.pending.size) checkInbox(); }, 6000);
+}
+function ftStop() { clearInterval(FT.timer); clearInterval(FT.presT); }
+
+// 等 ICE 收集完（局域网很快），一次性交换
+async function gathered(pc) {
+  if (pc.iceGatheringState === 'complete') return;
+  await Promise.race([new Promise(r => pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && r())), sleep(4000)]);
+}
+function waitReply(id, ms) {
+  return new Promise((res, rej) => { const t = setTimeout(() => { FT.pending.delete(id); rej(new Error('对方没有回应（对方电脑要打开这个网页）')); }, ms);
+    FT.pending.set(id, m => { clearTimeout(t); FT.pending.delete(id); res(m); }); });
+}
+
+// 进度框
+function prog(text, frac) {
+  const b = $('ftBox'); b.style.display = text ? '' : 'none'; if (!text) return;
+  $('ftBoxText').textContent = text; $('ftBar').style.width = Math.round((frac || 0) * 100) + '%';
+}
+
+// ---- 发送
+async function sendFiles(peer, files) {
+  const id = 'x' + Date.now();
+  const total = files.reduce((s, f) => s + f.file.size, 0);
+  const pc = new RTCPeerConnection(ICE);
+  const ch = pc.createDataChannel('files', { ordered: true });
+  ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = 1 << 20;
+  try {
+    await pc.setLocalDescription(await pc.createOffer()); await gathered(pc);
+    prog(`等待「${peer.name}」接受…`, 0);
+    await send(peer.id, { type: 'offer', id, from: FT.id, fromName: FT.name, sdp: pc.localDescription.sdp, t: Date.now(),
+      count: files.length, total, top: [...new Set(files.map(f => f.path.split('/')[0]))].slice(0, 6) });
+    const ans = await waitReply(id, 5 * 60e3);
+    if (ans.type !== 'answer') throw new Error(`「${peer.name}」拒绝了`);
+    await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
+    await Promise.race([new Promise(r => ch.onopen = r), sleep(20000).then(() => { throw new Error('两台电脑连不上：要在同一个局域网（同一个路由器）里'); })]);
+    let sent = 0; const t0 = Date.now();
+    for (const f of files) {
+      ch.send(JSON.stringify({ t: 'file', path: f.path, size: f.file.size }));
+      const reader = f.file.stream().getReader();
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        for (let o = 0; o < value.byteLength; o += 65536) {
+          if (ch.readyState !== 'open') throw new Error('连接断开了');
+          if (ch.bufferedAmount > (8 << 20)) await new Promise(r => { ch.onbufferedamountlow = () => { ch.onbufferedamountlow = null; r(); }; });
+          const part = value.subarray(o, Math.min(o + 65536, value.byteLength));
+          ch.send(part.slice().buffer); sent += part.byteLength;
+        }
+        const sp = sent / Math.max(1, (Date.now() - t0) / 1000);
+        prog(`发给「${peer.name}」：${human(sent)} / ${human(total)}　${human(sp)}/秒`, sent / total);
+      }
+      ch.send(JSON.stringify({ t: 'end' }));
+    }
+    ch.send(JSON.stringify({ t: 'done' }));
+    await Promise.race([new Promise(r => ch.onmessage = e => typeof e.data === 'string' && JSON.parse(e.data).t === 'ok' && r()), sleep(120000)]);
+    prog(`已发给「${peer.name}」：${files.length} 个文件，${human(total)}`, 1); setTimeout(() => prog(''), 8000);
+  } catch (e) { prog('发送失败：' + e.message, 0); setTimeout(() => prog(''), 12000); }
+  finally { setTimeout(() => pc.close(), 3000); }
+}
+
+// ---- 接收
+function onOffer(m) {
+  $('ftInText').textContent = `「${m.fromName}」想发给你 ${m.count} 个文件，共 ${human(m.total)}`;
+  $('ftInSub').textContent = '里面有：' + m.top.join('、') + (m.top.length >= 6 ? ' 等' : '');
+  $('ftInMsg').textContent = window.showDirectoryPicker ? '点「接受」后选一个文件夹，文件会按原来的文件夹结构存进去。' : '这个浏览器不能选文件夹，文件会逐个下载到「下载」文件夹（建议用 Edge 或 Chrome）。';
+  const dlg = $('ftIn'); dlg.showModal();
+  $('ftNo').onclick = () => { dlg.close(); send(m.from, { type: 'reject', id: m.id, t: Date.now() }); };
+  $('ftYes').onclick = async () => {
+    let dir = null;
+    if (window.showDirectoryPicker) { try { dir = await showDirectoryPicker({ mode: 'readwrite', id: 'mishu-recv' }); } catch { return; } }
+    dlg.close(); receive(m, dir);
+  };
+}
+async function receive(m, dir) {
+  const pc = new RTCPeerConnection(ICE);
+  let got = 0, cur = null, count = 0; const t0 = Date.now();
+  let chain = Promise.resolve();
+  const open = async path => {
+    const parts = path.split('/').filter(p => p && p !== '..' && p !== '.');
+    if (!dir) return { name: parts.join('_'), chunks: [] };
+    let d = dir; for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+    return { w: await (await d.getFileHandle(parts[parts.length - 1], { create: true })).createWritable() };
+  };
+  pc.ondatachannel = ({ channel: ch }) => {
+    ch.binaryType = 'arraybuffer';
+    ch.onmessage = e => { const data = e.data; chain = chain.then(async () => {
+      if (typeof data === 'string') {
+        const c = JSON.parse(data);
+        if (c.t === 'file') cur = await open(c.path);
+        else if (c.t === 'end') {
+          if (cur.w) await cur.w.close();
+          else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(cur.chunks)); a.download = cur.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+          cur = null; count++;
+        } else if (c.t === 'done') {
+          ch.send(JSON.stringify({ t: 'ok' }));
+          prog(`收到「${m.fromName}」的 ${count} 个文件，${human(got)}${dir ? '，已存到「' + dir.name + '」' : ''}`, 1);
+          setTimeout(() => { prog(''); pc.close(); }, 10000);
+        }
+      } else {
+        if (cur.w) await cur.w.write(data); else cur.chunks.push(data);
+        got += data.byteLength;
+        if (got % (4 << 20) < data.byteLength || got === m.total) prog(`收「${m.fromName}」的文件：${human(got)} / ${human(m.total)}　${human(got / Math.max(1, (Date.now() - t0) / 1000))}/秒`, got / m.total);
+      }
+    }).catch(err => prog('接收失败：' + err.message, 0)); };
+  };
+  try {
+    await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+    await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc);
+    prog(`正在连接「${m.fromName}」…`, 0);
+    await send(m.from, { type: 'answer', id: m.id, sdp: pc.localDescription.sdp, t: Date.now() });
+  } catch (e) { prog('接收失败：' + e.message, 0); }
+}
+
+// ---- 发送面板
+function ftRender() {
+  const total = FT.files.reduce((s, f) => s + f.file.size, 0);
+  const tops = [...new Set(FT.files.map(f => f.path.split('/')[0]))];
+  $('ftList').textContent = FT.files.length ? `已选 ${FT.files.length} 个文件，共 ${human(total)}：${tops.slice(0, 8).join('、')}${tops.length > 8 ? ' 等' : ''}` : '还没选文件';
+  $('ftPeers').innerHTML = FT.peers.length ? FT.peers.map(p => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="radio" name="ftTo" value="${esc(p.id)}"> ${esc(p.name)}</label>`).join('')
+    : '<div style="color:var(--muted);font-size:13px">同组里还没有别的电脑在线。对方要打开这个网页，并且用同一个组密码设置好同步。</div>';
+  $('ftGo').disabled = !FT.files.length;
+}
+$('ftBtn').onclick = async () => {
+  if (!SY.key) { alert('先点「☁ 同步设置」填好组密码，同组的电脑才能互相传文件。'); return; }
+  $('ftName').value = FT.name; ftRender(); $('ftDlg').showModal();
+  $('ftPeers').innerHTML = '<div style="color:var(--muted);font-size:13px">正在找同组的电脑…</div>';
+  await loadPeers(); ftRender();
+};
+$('ftName').onchange = e => { FT.name = e.target.value.trim() || FT.name; try { localStorage.setItem('mishu-dev-name', FT.name); } catch {} announce(); };
+$('ftRefresh').onclick = async () => { $('ftPeers').innerHTML = '<div style="color:var(--muted);font-size:13px">正在找…</div>'; await loadPeers(); ftRender(); };
+const addPicked = list => { for (const f of list) { const path = f.webkitRelativePath || f.name; if (!FT.files.some(x => x.path === path)) FT.files.push({ path, file: f }); } ftRender(); };
+$('ftAddDir').onclick = () => $('ftDirIn').click();
+$('ftAddFiles').onclick = () => $('ftFileIn').click();
+$('ftDirIn').onchange = e => { addPicked([...e.target.files]); e.target.value = ''; };
+$('ftFileIn').onchange = e => { addPicked([...e.target.files]); e.target.value = ''; };
+$('ftClear').onclick = () => { FT.files = []; ftRender(); };
+$('ftClose').onclick = () => $('ftDlg').close();
+$('ftGo').onclick = () => {
+  const to = document.querySelector('input[name=ftTo]:checked');
+  if (!to) { alert('先选要发给哪台电脑'); return; }
+  const peer = FT.peers.find(p => p.id === to.value);
+  const files = FT.files; FT.files = []; $('ftDlg').close();
+  sendFiles(peer, files);
 };
 
 load();
