@@ -593,12 +593,6 @@ function download(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 $('saveTxt').onclick = () => download(`${$('date').value || '日报'} 打印米数.txt`, '﻿' + $('report').value.replace(/\n/g, '\r\n'), 'text/plain;charset=utf-8');
-  const rows = [['日期', '机器', '文件名', '组别', '范围', '类型', '米数', '图数', '是否统计']];
-  machines.forEach(m => m.files.forEach(f => rows.push([$('date').value, m.name, f.name, f.group || '', f.range || '',
-    f.error ? '读取失败' : typeName[f.kind], f.error ? '' : fmt(f.meters), f.images || '', f.on ? '是' : '否'])));
-  const csv = rows.map(r => r.map(c => { c = String(c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\r\n');
-  download(`${$('date').value || ''} 打印米数明细.csv`, '﻿' + csv, 'text/csv;charset=utf-8');
-};
 
 
 // ---------- 两台电脑同步（存到自己的 GitHub 私有仓库） ----------
