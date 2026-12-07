@@ -74,7 +74,6 @@
         <button id="saveTxt">保存为 txt</button>
         <button id="exportCsv">导出 Excel 明细</button>
       </div>
-      <label style="display:flex;gap:8px;align-items:center;padding:0 14px 10px;font-size:14px"><input type="checkbox" id="mergeChk"> 同一组范围相接的文件合成一行（如 大组7-10 + 11-15 → 7-15）</label>
       <div class="note">
         · 米数 = 排版文件里的页面长度（实际出到 prn 的长度）。<br>
         · 文件名带「提前打印」的，日报里自动标成第二天的日期，比如（12.7）。<br>
@@ -323,8 +322,7 @@ function machineTotal(m) { return m.files.filter(f => f.on && !f.error).reduce((
 
 // 显示宽度：中文/全角算 2，其它算 1（记事本等宽字体下对齐）
 // 同一组、范围首尾相接的文件合成一行，例如 大组 7-10 + 大组 11-15 → 大组 7-15
-let mergeOn = true;
-try { mergeOn = localStorage.getItem('mishu-merge') !== '0'; } catch {}
+const mergeOn = true;
 function simpleRange(r) {
   const segs = String(r || '').split(/[，,、]/).map(x => x.trim()).filter(Boolean).map(x => x.match(/^(\d+)(?:\s*[-~—～]\s*(\d+))?$/));
   return segs.length && segs.every(Boolean) ? segs.map(m => [+m[1], +(m[2] ?? m[1])]) : null;
@@ -572,8 +570,6 @@ $('pasteOk').onclick = async () => {
   } catch (e) { $('pasteErr').textContent = '导入失败：' + (e.message || e); }
 };
 $('report').oninput = () => { reportEdited = true; };
-$('mergeChk').checked = mergeOn;
-$('mergeChk').onchange = e => { mergeOn = e.target.checked; try { localStorage.setItem('mishu-merge', mergeOn ? '1' : '0'); } catch {} reportEdited = false; updateReport(); };
 $('date').oninput = () => { reportEdited = false; updateReport(); };
 $('tIn').oninput = $('tOut').oninput = () => { save(); reportEdited = false; updateReport(); };
 $('addMachine').onclick = () => { machines.push(newMachine(machines.length + '号机')); save(); render(); };
