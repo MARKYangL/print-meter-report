@@ -60,7 +60,6 @@
     <button id="syncBtn">☁ 同步设置</button>
     <button id="ftBtn">📁 传文件</button>
     <span id="syncState" style="font-size:13px;color:var(--muted)">未开启同步</span>
-    <button id="pasteBtn">粘贴另一台数据</button>
     <button id="addMachine">+ 添加机器</button>
     <button id="clearAll">全部清空</button>
     <span class="grand">两台总计 <b id="grand">0.00</b> 米</span>
@@ -131,15 +130,6 @@
   <div style="display:flex;gap:8px;justify-content:space-between;margin-top:12px">
     <button id="syncOff">关闭同步</button>
     <span style="display:flex;gap:8px"><button id="syncCancel">取消</button><button id="syncSave" class="primary">测试并保存</button></span>
-  </div>
-</dialog>
-<dialog id="pasteDlg">
-  <b style="font-size:17px">粘贴另一台电脑发来的数据</b>
-  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px">在另一台电脑上打开这个工具，拖入文件后点该机器上的「复制这台数据」，用微信发过来，把整段文字粘贴到下面。</p>
-  <textarea id="pasteText" placeholder="【米数数据】0号机 12.6 …"></textarea>
-  <div id="pasteErr" class="err"></div>
-  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
-    <button id="pasteCancel">取消</button><button id="pasteOk" class="primary">导入</button>
   </div>
 </dialog>
 <input id="fileInput" type="file" multiple accept=".tpf" hidden>
@@ -350,26 +340,6 @@ function dedupe() {
   }
 }
 
-// ---------- 两台电脑之间传数据（微信发一段文字） ----------
-async function packMachine(m) {
-  const data = { v: 1, name: m.name, date: $('date').value, files: m.files.filter(f => !f.error).map(f => ({
-    name: f.name, group: f.group, range: f.range, tags: f.tags, dateTag: f.dateTag || "", auto: !!f.auto, kind: f.kind, meters: +f.meters.toFixed(4),
-    images: f.images, on: f.on, manual: !!f.manual, mtime: f.mtime || 0,
-    batches: (f.batches || []).map(b => ({ folder: batchKey(b.folder), count: b.count, start: b.start, end: b.end, no: b.no })) })) };
-  const bytes = new TextEncoder().encode(JSON.stringify(data));
-  let out = bytes, z = 'j';
-  if (window.CompressionStream) { out = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); z = 'z'; }
-  let bin = ''; out.forEach(c => bin += String.fromCharCode(c));
-  return `【米数数据】${m.name} ${data.date} ${m.files.length}个文件 ${fmt(machineTotal(m))}米\n${z}${btoa(bin)}`;
-}
-async function unpack(text) {
-  const m = text.match(/(?:^|\s)([jz])([A-Za-z0-9+/=]{20,})\s*$/);
-  if (!m) throw new Error('没有找到数据，请把整段文字完整粘贴进来');
-  const bytes = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0));
-  const raw = m[1] === 'z' ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) : bytes;
-  return JSON.parse(new TextDecoder().decode(raw));
-}
-
 // ---------- 计算 ----------
 function machineTotal(m) { return m.files.filter(f => f.on && !f.error).reduce((s, f) => s + f.meters, 0); }
 
@@ -541,7 +511,6 @@ function render() {
       <div class="card-h">
         <input type="text" class="mname" value="${esc(m.name)}">
         <button class="link" data-rm title="删除这台机器">删除机器</button>
-        ${m.files.length ? `<button data-pack style="font-size:13px;padding:4px 10px">复制这台数据（发给另一台）</button>` : ''}
         <span class="tot">总计 <b>${fmt(machineTotal(m))}</b> 米</span>
       </div>
       <div class="drop"><b>把 ${esc(m.name)} 的 .tpf 文件 / 文件夹拖到这里</b><br>或点击选择文件 · <a href="#" data-dir>选择整个文件夹</a></div>
@@ -553,12 +522,6 @@ function render() {
     card.querySelector('[data-rm]').onclick = () => {
       if (m.files.length && !confirm(`删除「${m.name}」和它的 ${m.files.length} 个文件？`)) return;
       machines = machines.filter(x => x !== m); save(); render();
-    };
-    const pb = card.querySelector('[data-pack]');
-    if (pb) pb.onclick = async () => {
-      const text = await packMachine(m);
-      try { await navigator.clipboard.writeText(text); } catch { prompt('复制下面的文字：', text); }
-      pb.textContent = '已复制，去微信粘贴发送'; setTimeout(() => pb.textContent = '复制这台数据（发给另一台）', 2500);
     };
     const drop = card.querySelector('.drop');
     drop.onclick = e => {
@@ -607,21 +570,6 @@ async function droppedFiles(e) {
   return files;
 }
 
-$('pasteBtn').onclick = () => { $('pasteText').value = ''; $('pasteErr').textContent = ''; $('pasteDlg').showModal(); };
-$('pasteCancel').onclick = () => $('pasteDlg').close();
-$('pasteOk').onclick = async () => {
-  try {
-    const d = await unpack($('pasteText').value.trim());
-    let m = machines.find(x => x.name === d.name);
-    if (!m) {
-      m = machines.find(x => !x.files.length && x.name === d.name) || machines.find(x => !x.files.length);
-      if (m) m.name = d.name; else { m = newMachine(d.name); machines.push(m); }
-    }
-    m.files = d.files;
-    if (d.date && !$('date').value) $('date').value = d.date;
-    $('pasteDlg').close(); save(); reportEdited = false; dedupe(); render(); markDirty(m);
-  } catch (e) { $('pasteErr').textContent = '导入失败：' + (e.message || e); }
-};
 $('report').oninput = () => { reportEdited = true; };
 $('date').oninput = () => { reportEdited = false; updateReport(); clearTimeout(dateT); dateT = setTimeout(syncDay, 900); };
 let dateT;
