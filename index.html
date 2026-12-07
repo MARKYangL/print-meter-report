@@ -107,6 +107,7 @@
 </dialog>
 <div id="ftBox" style="display:none;position:fixed;right:16px;bottom:16px;width:min(380px,90vw);background:var(--card,#fff);border:1px solid #d0d5dc;border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:50">
   <div id="ftBoxText" style="font-size:14px"></div>
+  <div id="ftBoxStat" style="font-size:20px;font-weight:600;margin-top:6px;display:none"></div>
   <div style="height:6px;background:#e5e8ec;border-radius:3px;margin-top:8px;overflow:hidden"><div id="ftBar" style="height:100%;width:0;background:#2563eb;transition:width .3s"></div></div>
 </div>
 <dialog id="syncDlg">
@@ -826,6 +827,15 @@ if (!FT.id) { FT.id = 'd' + Math.random().toString(36).slice(2, 10); try { local
 if (!FT.name) FT.name = '电脑-' + FT.id.slice(1, 5);
 const ICE = { iceServers: [{ urls: 'stun:stun.miwifi.com:3478' }] };
 const human = n => n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB';
+const dur = s => s < 60 ? Math.max(1, Math.round(s)) + ' 秒' : s < 3600 ? Math.floor(s / 60) + ' 分 ' + Math.round(s % 60) + ' 秒' : Math.floor(s / 3600) + ' 小时 ' + Math.round(s % 3600 / 60) + ' 分';
+// 速度 + 剩余时间
+function rate(done, total, st) {
+  // 用最近 5 秒的速度估算
+  const now = Date.now(); st.s = st.s || []; st.s.push([now, done]); while (st.s.length > 2 && now - st.s[1][0] > 5000) st.s.shift();
+  const [t1, d1] = st.s[0], sp = now - t1 > 300 ? (done - d1) / ((now - t1) / 1000) : 0;
+  if (!sp) return `${Math.floor(done / total * 100)}%`;
+  return `${human(sp)}/秒　${Math.floor(done / total * 100)}%　还要约 ${dur((total - done) / Math.max(1, sp))}`;
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function ghPut(path, obj, msg) {
@@ -889,8 +899,9 @@ function waitReply(id, ms) {
 }
 
 // 进度框
-function prog(text, frac) {
+function prog(text, frac, stat) {
   const b = $('ftBox'); b.style.display = text ? '' : 'none'; if (!text) return;
+  $('ftBoxStat').style.display = stat ? '' : 'none'; $('ftBoxStat').textContent = stat || '';
   $('ftBoxText').textContent = text; $('ftBar').style.width = Math.round((frac || 0) * 100) + '%';
 }
 
@@ -900,7 +911,7 @@ async function sendFiles(peer, files) {
   const total = files.reduce((s, f) => s + f.file.size, 0);
   const pc = new RTCPeerConnection(ICE);
   const ch = pc.createDataChannel('files', { ordered: true });
-  ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = 1 << 20;
+  ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = 1 << 20; let ui = 0;
   try {
     await pc.setLocalDescription(await pc.createOffer()); await gathered(pc);
     prog(`等待「${peer.name}」接受…`, 0);
@@ -910,7 +921,11 @@ async function sendFiles(peer, files) {
     if (ans.type !== 'answer') throw new Error(`「${peer.name}」拒绝了`);
     await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
     await Promise.race([new Promise(r => ch.onopen = r), sleep(20000).then(() => { throw new Error('两台电脑连不上：要在同一个局域网（同一个路由器）里'); })]);
-    let sent = 0; const t0 = Date.now();
+    let sent = 0, recv = 0, okRes; const t0 = Date.now(), rs = {};
+    const okP = new Promise(r => okRes = r);
+    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; okRes(); } };
+    ui = setInterval(() => { const d = recv;
+      prog(`正在发给「${peer.name}」：${human(d)} / ${human(total)}`, d / total, rate(d, total, rs)); }, 400);
     for (const f of files) {
       ch.send(JSON.stringify({ t: 'file', path: f.path, size: f.file.size }));
       const reader = f.file.stream().getReader();
@@ -922,15 +937,15 @@ async function sendFiles(peer, files) {
           const part = value.subarray(o, Math.min(o + 65536, value.byteLength));
           ch.send(part.slice().buffer); sent += part.byteLength;
         }
-        const sp = sent / Math.max(1, (Date.now() - t0) / 1000);
-        prog(`发给「${peer.name}」：${human(sent)} / ${human(total)}　${human(sp)}/秒`, sent / total);
       }
       ch.send(JSON.stringify({ t: 'end' }));
     }
     ch.send(JSON.stringify({ t: 'done' }));
-    await Promise.race([new Promise(r => ch.onmessage = e => typeof e.data === 'string' && JSON.parse(e.data).t === 'ok' && r()), sleep(120000)]);
-    prog(`已发给「${peer.name}」：${files.length} 个文件，${human(total)}`, 1); setTimeout(() => prog(''), 8000);
-  } catch (e) { prog('发送失败：' + e.message, 0); setTimeout(() => prog(''), 12000); }
+    await Promise.race([okP, new Promise((_, rej) => ch.addEventListener('close', () => rej(new Error('连接断开了'))))]);
+    clearInterval(ui);
+    const used = (Date.now() - t0) / 1000;
+    prog(`已发给「${peer.name}」：${files.length} 个文件，${human(total)}`, 1, `用时 ${dur(used)}，平均 ${human(total / Math.max(0.5, used))}/秒`); setTimeout(() => prog(''), 8000);
+  } catch (e) { clearInterval(ui); prog('发送失败：' + e.message, 0); setTimeout(() => prog(''), 12000); }
   finally { setTimeout(() => pc.close(), 3000); }
 }
 
@@ -970,7 +985,7 @@ async function pickDir() {
 }
 async function receive(m, dir) {
   const pc = new RTCPeerConnection(ICE);
-  let got = 0, cur = null, count = 0; const t0 = Date.now();
+  let got = 0, cur = null, count = 0, t0 = 0, lastUi = 0; const rs = {};
   let chain = Promise.resolve();
   const open = async path => {
     const parts = path.split('/').filter(p => p && p !== '..' && p !== '.');
@@ -983,20 +998,21 @@ async function receive(m, dir) {
     ch.onmessage = e => { const data = e.data; chain = chain.then(async () => {
       if (typeof data === 'string') {
         const c = JSON.parse(data);
-        if (c.t === 'file') cur = await open(c.path);
+        if (c.t === 'file') { if (!t0) t0 = Date.now(); cur = await open(c.path); }
         else if (c.t === 'end') {
           if (cur.w) await cur.w.close();
           else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(cur.chunks)); a.download = cur.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
           cur = null; count++;
         } else if (c.t === 'done') {
           ch.send(JSON.stringify({ t: 'ok' }));
-          prog(`收到「${m.fromName}」的 ${count} 个文件，${human(got)}${dir ? '，已存到「' + dir.name + '」' : ''}`, 1);
+          const used = (Date.now() - t0) / 1000;
+          prog(`收到「${m.fromName}」的 ${count} 个文件，${human(got)}${dir ? '，已存到「' + dir.name + '」' : ''}`, 1, `用时 ${dur(used)}，平均 ${human(got / Math.max(0.5, used))}/秒`);
           setTimeout(() => { prog(''); pc.close(); }, 10000);
         }
       } else {
         if (cur.w) await cur.w.write(data); else cur.chunks.push(data);
         got += data.byteLength;
-        if (got % (4 << 20) < data.byteLength || got === m.total) prog(`收「${m.fromName}」的文件：${human(got)} / ${human(m.total)}　${human(got / Math.max(1, (Date.now() - t0) / 1000))}/秒`, got / m.total);
+        if (Date.now() - lastUi > 300 || got === m.total) lastUi = Date.now(), ch.send(JSON.stringify({ t: 'got', n: got })), prog(`正在收「${m.fromName}」的文件：${human(got)} / ${human(m.total)}`, got / m.total, rate(got, m.total, rs));
       }
     }).catch(err => prog('接收失败：' + err.message, 0)); };
   };
