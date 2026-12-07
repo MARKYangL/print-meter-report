@@ -57,7 +57,9 @@
     <label>日期 <input type="text" id="date" style="width:70px" placeholder="12.6"></label>
     <label>上班 <input type="time" id="tIn"></label>
     <label>下班 <input type="time" id="tOut"></label>
-    <button id="pasteBtn" class="primary">粘贴另一台数据</button>
+    <button id="syncBtn">☁ 同步设置</button>
+    <span id="syncState" style="font-size:13px;color:var(--muted)">未开启同步</span>
+    <button id="pasteBtn">粘贴另一台数据</button>
     <button id="addMachine">+ 添加机器</button>
     <button id="clearAll">全部清空</button>
     <span class="grand">两台总计 <b id="grand">0.00</b> 米</span>
@@ -84,6 +86,19 @@
     </div>
   </div>
 </div>
+<dialog id="syncDlg">
+  <b style="font-size:17px">两台电脑自动同步</b>
+  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">数据存在你自己的 GitHub 私有仓库里。两台电脑各填一次，以后各自拖文件，另一台几十秒内自动出现。密钥只保存在这台电脑的浏览器里。</p>
+  <label style="display:block;font-size:14px;margin:8px 0 4px">数据仓库（用户名/仓库名）</label>
+  <input id="syncRepo" type="text" style="width:100%" placeholder="MARKYangL/print-meter-data">
+  <label style="display:block;font-size:14px;margin:10px 0 4px">访问密钥（GitHub Token）</label>
+  <input id="syncToken" type="password" style="width:100%" placeholder="github_pat_…">
+  <div id="syncMsg" style="font-size:13px;margin-top:8px"></div>
+  <div style="display:flex;gap:8px;justify-content:space-between;margin-top:12px">
+    <button id="syncOff">关闭同步</button>
+    <span style="display:flex;gap:8px"><button id="syncCancel">取消</button><button id="syncSave" class="primary">测试并保存</button></span>
+  </div>
+</dialog>
 <dialog id="pasteDlg">
   <b style="font-size:17px">粘贴另一台电脑发来的数据</b>
   <p style="color:var(--muted);font-size:13px;margin:6px 0 10px">在另一台电脑上打开这个工具，拖入文件后点该机器上的「复制这台数据」，用微信发过来，把整段文字粘贴到下面。</p>
@@ -245,6 +260,9 @@ async function addFiles(machine, files) {
     const c = {}; for (const f of files) if (/\.tpf$/i.test(f.name) && f.lastModified) { const d = new Date(f.lastModified); const k = `${d.getMonth() + 1}.${d.getDate()}`; c[k] = (c[k] || 0) + 1; }
     const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; if (k) $('date').value = k;
   }
+  { const dm0 = files.map(f => f.webkitRelativePath || f.fullPath || '').join('/').split('/').map(x => x.trim()).find(x => /^\d{1,2}\.\d{1,2}$/.test(x));
+    if (dm0 && !machines.some(m => m.files.length)) $('date').value = dm0; }
+  await syncDay();
   for (const f of files) {
     const rel = f.webkitRelativePath || f.fullPath || '';
     const dm = rel.split('/').map(x => x.trim()).find(x => /^\d{1,2}\.\d{1,2}$/.test(x));
@@ -263,6 +281,7 @@ async function addFiles(machine, files) {
   reportEdited = false;
   dedupe();
   render();
+  markDirty(machine);
 }
 
 // ---------- 重打 / 重复自动排除 ----------
@@ -515,11 +534,11 @@ function render() {
     drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
     drop.ondragleave = () => drop.classList.remove('over');
     drop.ondrop = async e => { e.preventDefault(); drop.classList.remove('over'); addFiles(m, await droppedFiles(e)); };
-    card.querySelectorAll('[data-on]').forEach(el => el.onchange = () => { const f = m.files[+el.dataset.on]; f.on = el.checked; f.manual = true; reportEdited = false; dedupe(); render(); });
-    card.querySelectorAll('[data-group]').forEach(el => el.oninput = () => { m.files[+el.dataset.group].group = el.value; reportEdited = false; updateReport(); });
-    card.querySelectorAll('[data-range]').forEach(el => el.oninput = () => { m.files[+el.dataset.range].range = el.value; reportEdited = false; updateReport(); });
-    card.querySelectorAll('[data-kind]').forEach(el => el.onchange = () => { m.files[+el.dataset.kind].kind = el.value; reportEdited = false; dedupe(); render(); });
-    card.querySelectorAll('[data-del]').forEach(el => el.onclick = () => { m.files.splice(+el.dataset.del, 1); reportEdited = false; dedupe(); render(); });
+    card.querySelectorAll('[data-on]').forEach(el => el.onchange = () => { const f = m.files[+el.dataset.on]; f.on = el.checked; f.manual = true; reportEdited = false; dedupe(); render(); markDirty(m); });
+    card.querySelectorAll('[data-group]').forEach(el => el.oninput = () => { m.files[+el.dataset.group].group = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
+    card.querySelectorAll('[data-range]').forEach(el => el.oninput = () => { m.files[+el.dataset.range].range = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
+    card.querySelectorAll('[data-kind]').forEach(el => el.onchange = () => { m.files[+el.dataset.kind].kind = el.value; reportEdited = false; dedupe(); render(); markDirty(m); });
+    card.querySelectorAll('[data-del]').forEach(el => el.onclick = () => { m.files.splice(+el.dataset.del, 1); reportEdited = false; dedupe(); render(); markDirty(m); });
   });
   updateReport();
 }
@@ -566,11 +585,12 @@ $('pasteOk').onclick = async () => {
     }
     m.files = d.files;
     if (d.date && !$('date').value) $('date').value = d.date;
-    $('pasteDlg').close(); save(); reportEdited = false; dedupe(); render();
+    $('pasteDlg').close(); save(); reportEdited = false; dedupe(); render(); markDirty(m);
   } catch (e) { $('pasteErr').textContent = '导入失败：' + (e.message || e); }
 };
 $('report').oninput = () => { reportEdited = true; };
-$('date').oninput = () => { reportEdited = false; updateReport(); };
+$('date').oninput = () => { reportEdited = false; updateReport(); clearTimeout(dateT); dateT = setTimeout(syncDay, 900); };
+let dateT;
 $('tIn').oninput = $('tOut').oninput = () => { save(); reportEdited = false; updateReport(); };
 $('addMachine').onclick = () => { machines.push(newMachine(machines.length + '号机')); save(); render(); };
 $('clearAll').onclick = () => {
@@ -601,8 +621,123 @@ $('exportCsv').onclick = () => {
   download(`${$('date').value || ''} 打印米数明细.csv`, '﻿' + csv, 'text/csv;charset=utf-8');
 };
 
+
+// ---------- 两台电脑同步（存到自己的 GitHub 私有仓库） ----------
+// 每台机器每天一个文件：data/2026-12-06/0号机.json，谁改了哪台就只写哪台的文件
+const SY = { cfg: null, day: '', shas: {}, timers: {}, busy: new Set(), poll: null, loading: null };
+try { SY.cfg = JSON.parse(localStorage.getItem('mishu-sync') || 'null'); } catch {}
+function syState(t, bad) { const e = $('syncState'); e.textContent = t; e.style.color = bad ? '#c2410c' : 'var(--muted)'; }
+function dayKey() {
+  const m = $('date').value.trim().match(/^(\d{1,2})[.\-\/月](\d{1,2})/);
+  if (!m) return '';
+  const now = new Date(); let y = now.getFullYear();
+  if (new Date(y, +m[1] - 1, +m[2]) - now > 60 * 864e5) y--;
+  return `${y}-${String(m[1]).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`;
+}
+const b64e = str => { const u = new TextEncoder().encode(str); let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(b); };
+const b64d = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
+async function gh(path, opt = {}, cfg = SY.cfg) {
+  const r = await fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { cache: 'no-store', ...opt,
+    headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(opt.headers || {}) } });
+  if (r.status === 404) return null;
+  if (!r.ok) { const e = new Error(r.status === 401 ? '密钥不对或已过期' : r.status === 403 ? '密钥没有这个仓库的读写权限' : 'GitHub 返回 ' + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+const fpath = (day, name) => `contents/data/${day}/${encodeURIComponent(name)}.json`;
+
+function markDirty(m, delay = 300) {
+  m.updatedAt = Date.now();
+  if (!SY.cfg) return;
+  SY.busy.add(m.name);
+  clearTimeout(SY.timers[m.name]);
+  SY.timers[m.name] = setTimeout(() => pushMachine(m), delay);
+}
+async function pushMachine(m) {
+  const day = SY.day || dayKey(); if (!day || !SY.cfg) return;
+  const key = day + '/' + m.name;
+  const body = JSON.stringify({ name: m.name, updatedAt: m.updatedAt || Date.now(), files: m.files.filter(f => !f.error) });
+  syState('正在上传…');
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!SY.shas[key]) { const cur = await gh(fpath(day, m.name)); if (cur) SY.shas[key] = cur.sha; }
+      try {
+        const r = await gh(fpath(day, m.name), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: `${day} ${m.name}`, content: b64e(body), ...(SY.shas[key] ? { sha: SY.shas[key] } : {}) }) });
+        SY.shas[key] = r.content.sha; break;
+      } catch (e) { if ((e.status === 409 || e.status === 422) && attempt === 0) { delete SY.shas[key]; continue; } throw e; }
+    }
+    syState('已同步 ' + new Date().toTimeString().slice(0, 5));
+  } catch (e) { syState('上传失败：' + e.message, true); }
+  SY.busy.delete(m.name);
+}
+async function pull() {
+  const day = SY.day; if (!day || !SY.cfg) return;
+  try {
+    const list = await gh(`contents/data/${day}`);
+    let changed = false;
+    for (const it of (Array.isArray(list) ? list : [])) {
+      if (!it.name.endsWith('.json')) continue;
+      const name = it.name.slice(0, -5), key = day + '/' + name;
+      if (SY.shas[key] === it.sha || SY.busy.has(name)) continue;
+      const d = await gh(`contents/data/${day}/${encodeURIComponent(it.name)}`);
+      if (!d || SY.day !== day) return;
+      SY.shas[key] = d.sha;
+      const v = JSON.parse(b64d(d.content));
+      let m = machines.find(x => x.name === v.name);
+      if (!m) { m = newMachine(v.name); machines.push(m); save(); }
+      if ((m.updatedAt || 0) > (v.updatedAt || 0) && m.files.length) continue;   // 本地更新，等上传
+      m.files = v.files || []; m.updatedAt = v.updatedAt; m.synced = true; changed = true;
+    }
+    if (changed) { reportEdited = false; dedupe(); render(); }
+    syState('已同步 ' + new Date().toTimeString().slice(0, 5));
+  } catch (e) { syState('同步失败：' + e.message, true); }
+}
+// 切换到当前日期：换了日期就清空，再拉取那天的云端数据
+function syncDay() {
+  if (!SY.cfg) return Promise.resolve();
+  const day = dayKey(); if (!day) return Promise.resolve();
+  if (day !== SY.day) {
+    if (SY.day) machines.forEach(m => { m.files = []; m.updatedAt = 0; m.synced = false; });   // 换了日期才清空
+    SY.day = day; SY.shas = {};
+    render(); syState('正在读取 ' + $('date').value + ' 的数据…');
+    SY.loading = pull();
+  }
+  return SY.loading || Promise.resolve();
+}
+function startSync() {
+  clearInterval(SY.poll);
+  if (!SY.cfg) { syState('未开启同步'); return; }
+  SY.day = ''; syncDay();
+  SY.poll = setInterval(() => { if (!document.hidden) pull(); }, 20000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.cfg) pull(); });
+$('syncBtn').onclick = () => {
+  $('syncRepo').value = SY.cfg?.repo || 'MARKYangL/print-meter-data';
+  $('syncToken').value = SY.cfg?.token || ''; $('syncMsg').textContent = ''; $('syncDlg').showModal();
+};
+$('syncCancel').onclick = () => $('syncDlg').close();
+$('syncOff').onclick = () => { SY.cfg = null; try { localStorage.removeItem('mishu-sync'); } catch {} $('syncDlg').close(); startSync(); };
+$('syncSave').onclick = async () => {
+  const cfg = { repo: $('syncRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/+$/, ''), token: $('syncToken').value.trim() };
+  const msg = $('syncMsg'); msg.style.color = ''; msg.textContent = '正在测试…';
+  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo) || !cfg.token) { msg.style.color = '#c2410c'; msg.textContent = '仓库和密钥都要填'; return; }
+  try {
+    const r = await fetch(`https://api.github.com/repos/${cfg.repo}`, { cache: 'no-store', headers: { Authorization: `Bearer ${cfg.token}` } });
+    if (!r.ok) throw new Error(r.status === 401 ? '密钥不对或已过期' : r.status === 404 ? '找不到这个仓库，或密钥没有这个仓库的权限' : 'GitHub 返回 ' + r.status);
+    const j = await r.json();
+    if (j.permissions && !j.permissions.push) throw new Error('密钥没有写入权限，请给 Contents 选 Read and write');
+    SY.cfg = cfg; try { localStorage.setItem('mishu-sync', JSON.stringify(cfg)); } catch {}
+    $('syncDlg').close();
+    const local = machines.filter(m => m.files.length);
+    startSync();
+    await SY.loading;
+    local.forEach(m => { if (!m.synced && m.files.length) markDirty(m); });   // 开同步前已经拖进来的，传上去
+  } catch (e) { msg.style.color = '#c2410c'; msg.textContent = '连接失败：' + e.message; }
+};
+
 load();
 render();
+startSync();
 </script>
 </body>
 </html>
