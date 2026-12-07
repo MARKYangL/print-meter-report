@@ -88,11 +88,19 @@
 </div>
 <dialog id="syncDlg">
   <b style="font-size:17px">两台电脑自动同步</b>
-  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">数据存在你自己的 GitHub 私有仓库里。两台电脑各填一次，以后各自拖文件，另一台几十秒内自动出现。密钥只保存在这台电脑的浏览器里。</p>
+  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">输入同一个组密码的电脑在一组，数据自动同步；不同密码的组互相看不到（数据按组密码加密）。</p>
+  <label style="display:block;font-size:14px;margin:8px 0 4px">组密码</label>
+  <input id="syncPass" type="text" style="width:100%" placeholder="比如 123" autocomplete="off">
+  <details id="syncKeyBox" style="margin-top:10px"><summary style="cursor:pointer;font-size:14px">访问密钥（第一次设置的人填；同事用邀请链接打开会自动填好）</summary>
   <label style="display:block;font-size:14px;margin:8px 0 4px">数据仓库（用户名/仓库名）</label>
   <input id="syncRepo" type="text" style="width:100%" placeholder="MARKYangL/print-meter-data">
   <label style="display:block;font-size:14px;margin:10px 0 4px">访问密钥（GitHub Token）</label>
   <input id="syncToken" type="password" style="width:100%" placeholder="github_pat_…">
+  </details>
+  <div id="inviteBox" style="display:none;margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px">
+    <div style="font-size:14px;margin-bottom:6px"><b>邀请同事</b>：把这个链接发给同事，他点开后只需输入自己组的密码</div>
+    <div style="display:flex;gap:8px"><input id="inviteLink" type="text" readonly style="flex:1;font-size:12px"><button id="inviteCopy">复制</button></div>
+  </div>
   <div id="syncMsg" style="font-size:13px;margin-top:8px"></div>
   <div style="display:flex;gap:8px;justify-content:space-between;margin-top:12px">
     <button id="syncOff">关闭同步</button>
@@ -624,7 +632,7 @@ $('exportCsv').onclick = () => {
 
 // ---------- 两台电脑同步（存到自己的 GitHub 私有仓库） ----------
 // 每台机器每天一个文件：data/2026-12-06/0号机.json，谁改了哪台就只写哪台的文件
-const SY = { cfg: null, day: '', shas: {}, timers: {}, busy: new Set(), poll: null, loading: null };
+const SY = { gid: '', key: null, cfg: null, day: '', shas: {}, timers: {}, busy: new Set(), poll: null, loading: null };
 try { SY.cfg = JSON.parse(localStorage.getItem('mishu-sync') || 'null'); } catch {}
 function syState(t, bad) { const e = $('syncState'); e.textContent = t; e.style.color = bad ? '#c2410c' : 'var(--muted)'; }
 function dayKey() {
@@ -643,7 +651,29 @@ async function gh(path, opt = {}, cfg = SY.cfg) {
   if (!r.ok) { const e = new Error(r.status === 401 ? '密钥不对或已过期' : r.status === 403 ? '密钥没有这个仓库的读写权限' : 'GitHub 返回 ' + r.status); e.status = r.status; throw e; }
   return r.json();
 }
-const fpath = (day, name) => `contents/data/${day}/${encodeURIComponent(name)}.json`;
+// 组：组密码 → 文件夹名（哈希，看不出密码）+ 加密钥匙
+async function groupOf(pass) {
+  const enc = new TextEncoder();
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode('mishu-group:' + pass)));
+  const gid = [...h.slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: enc.encode('mishu-v1:' + gid), iterations: 150000, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  return { gid, key };
+}
+const toB64 = u => { let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(b); };
+const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function seal(obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, SY.key, new TextEncoder().encode(JSON.stringify(obj))));
+  return JSON.stringify({ v: 1, iv: toB64(iv), ct: toB64(ct) });
+}
+async function unseal(text) {
+  const o = JSON.parse(text);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(o.iv) }, SY.key, fromB64(o.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+const fpath = (day, name) => `contents/data/${SY.gid}/${day}/${encodeURIComponent(name)}.json`;
 
 function markDirty(m, delay = 300) {
   m.updatedAt = Date.now();
@@ -655,7 +685,8 @@ function markDirty(m, delay = 300) {
 async function pushMachine(m) {
   const day = SY.day || dayKey(); if (!day || !SY.cfg) return;
   const key = day + '/' + m.name;
-  const body = JSON.stringify({ name: m.name, updatedAt: m.updatedAt || Date.now(), files: m.files.filter(f => !f.error) });
+  const body = await seal({ name: m.name, updatedAt: m.updatedAt || Date.now(), files: m.files.filter(f => !f.error) });
+  if (!SY.key) return;
   syState('正在上传…');
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -671,18 +702,18 @@ async function pushMachine(m) {
   SY.busy.delete(m.name);
 }
 async function pull() {
-  const day = SY.day; if (!day || !SY.cfg) return;
+  const day = SY.day; if (!day || !SY.cfg || !SY.gid) return;
   try {
-    const list = await gh(`contents/data/${day}`);
+    const list = await gh(`contents/data/${SY.gid}/${day}`);
     let changed = false;
     for (const it of (Array.isArray(list) ? list : [])) {
       if (!it.name.endsWith('.json')) continue;
       const name = it.name.slice(0, -5), key = day + '/' + name;
       if (SY.shas[key] === it.sha || SY.busy.has(name)) continue;
-      const d = await gh(`contents/data/${day}/${encodeURIComponent(it.name)}`);
+      const d = await gh(`contents/data/${SY.gid}/${day}/${encodeURIComponent(it.name)}`);
       if (!d || SY.day !== day) return;
       SY.shas[key] = d.sha;
-      const v = JSON.parse(b64d(d.content));
+      let v; try { v = await unseal(b64d(d.content)); } catch { continue; }   // 解不开 = 不是本组的
       let m = machines.find(x => x.name === v.name);
       if (!m) { m = newMachine(v.name); machines.push(m); save(); }
       if ((m.updatedAt || 0) > (v.updatedAt || 0) && m.files.length) continue;   // 本地更新，等上传
@@ -704,21 +735,49 @@ function syncDay() {
   }
   return SY.loading || Promise.resolve();
 }
-function startSync() {
+async function startSync() {
   clearInterval(SY.poll);
-  if (!SY.cfg) { syState('未开启同步'); return; }
+  if (!SY.cfg || !SY.cfg.pass) { SY.cfg = SY.cfg && SY.cfg.pass ? SY.cfg : null; syState('未开启同步'); return; }
+  const g = await groupOf(SY.cfg.pass); SY.gid = g.gid; SY.key = g.key;
   SY.day = ''; syncDay();
   SY.poll = setInterval(() => { if (!document.hidden) pull(); }, 20000);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.cfg) pull(); });
-$('syncBtn').onclick = () => {
-  $('syncRepo').value = SY.cfg?.repo || 'MARKYangL/print-meter-data';
-  $('syncToken').value = SY.cfg?.token || ''; $('syncMsg').textContent = ''; $('syncDlg').showModal();
+function openSync(pre) {
+  const c = pre || SY.cfg || {};
+  $('syncRepo').value = c.repo || 'MARKYangL/print-meter-data';
+  $('syncToken').value = c.token || ''; $('syncPass').value = c.pass || '';
+  $('syncKeyBox').open = !c.token;
+  $('syncMsg').textContent = pre ? '已从邀请链接填好访问密钥，输入你们组的密码就行。' : '';
+  $('syncMsg').style.color = '';
+  showInvite(); $('syncDlg').showModal();
+}
+function showInvite() {
+  const c = SY.cfg;
+  $('inviteBox').style.display = c && c.token ? '' : 'none';
+  if (c && c.token) $('inviteLink').value = location.href.split('#')[0] + '#join=' + toB64(new TextEncoder().encode(JSON.stringify({ r: c.repo, t: c.token })));
+}
+$('syncBtn').onclick = () => openSync();
+$('inviteCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('inviteLink').value); } catch { $('inviteLink').select(); document.execCommand('copy'); }
+  $('inviteCopy').textContent = '已复制'; setTimeout(() => $('inviteCopy').textContent = '复制', 1500);
 };
+// 同事打开邀请链接：#join=…
+(() => {
+  const m = location.hash.match(/#join=([A-Za-z0-9+/=]+)/);
+  if (!m) return;
+  try {
+    const j = JSON.parse(new TextDecoder().decode(fromB64(m[1])));
+    history.replaceState(null, '', location.pathname + location.search);
+    setTimeout(() => openSync({ repo: j.r, token: j.t, pass: SY.cfg?.pass || '' }), 50);
+  } catch {}
+})();
 $('syncCancel').onclick = () => $('syncDlg').close();
 $('syncOff').onclick = () => { SY.cfg = null; try { localStorage.removeItem('mishu-sync'); } catch {} $('syncDlg').close(); startSync(); };
 $('syncSave').onclick = async () => {
-  const cfg = { repo: $('syncRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/+$/, ''), token: $('syncToken').value.trim() };
+  const cfg = { repo: $('syncRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/+$/, ''), token: $('syncToken').value.trim(), pass: $('syncPass').value.trim() };
+  if (!cfg.pass) { $('syncMsg').style.color = '#c2410c'; $('syncMsg').textContent = '请填组密码'; return; }
+  const changedGroup = !SY.cfg || SY.cfg.pass !== cfg.pass;
   const msg = $('syncMsg'); msg.style.color = ''; msg.textContent = '正在测试…';
   if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo) || !cfg.token) { msg.style.color = '#c2410c'; msg.textContent = '仓库和密钥都要填'; return; }
   try {
@@ -728,8 +787,9 @@ $('syncSave').onclick = async () => {
     if (j.permissions && !j.permissions.push) throw new Error('密钥没有写入权限，请给 Contents 选 Read and write');
     SY.cfg = cfg; try { localStorage.setItem('mishu-sync', JSON.stringify(cfg)); } catch {}
     $('syncDlg').close();
+    if (changedGroup && SY.gid) machines.forEach(m => { m.files = []; m.updatedAt = 0; });   // 换组：清掉上一组的数据
     const local = machines.filter(m => m.files.length);
-    startSync();
+    await startSync();
     await SY.loading;
     local.forEach(m => { if (!m.synced && m.files.length) markDirty(m); });   // 开同步前已经拖进来的，传上去
   } catch (e) { msg.style.color = '#c2410c'; msg.textContent = '连接失败：' + e.message; }
