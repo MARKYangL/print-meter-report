@@ -59,6 +59,7 @@
     <label>下班 <input type="time" id="tOut"></label>
     <button id="syncBtn">☁ 同步设置</button>
     <button id="ftBtn">📁 传文件</button>
+    <button id="histBtn">📅 历史</button>
     <span id="syncState" style="font-size:13px;color:var(--muted)">未开启同步</span>
     <button id="addMachine">+ 添加机器</button>
     <button id="clearAll">全部清空</button>
@@ -85,6 +86,15 @@
     </div>
   </div>
 </div>
+<dialog id="histDlg" style="width:min(640px,94vw)">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <button id="histPrev">◀</button><b id="histTitle" style="font-size:17px"></b><button id="histNext">▶</button>
+  </div>
+  <div id="histBody" style="margin-top:10px;max-height:65vh;overflow:auto;font-size:14px"></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+    <span style="font-size:12px;color:var(--muted)">点某一天，打开那天的日报</span><button id="histClose">关闭</button>
+  </div>
+</dialog>
 <dialog id="ftDlg">
   <b style="font-size:17px">传文件给同组的电脑</b>
   <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">两台电脑在同一个局域网里直接传，不经过网上，不限大小。对方电脑要开着这个网页。</p>
@@ -1091,6 +1101,50 @@ $('ftGo').onclick = () => {
   const files = FT.files; FT.files = []; $('ftDlg').close();
   sendFiles(peer, files);
 };
+
+// ---------- 历史记录：按月看每天的米数 ----------
+const HI = { y: 0, m: 0, cache: {} };   // cache: 'YYYY-MM-DD/机器' → {sha, total}
+async function histLoad() {
+  const ym = `${HI.y}-${String(HI.m).padStart(2, '0')}`;
+  $('histTitle').textContent = `${HI.y} 年 ${HI.m} 月`;
+  $('histBody').innerHTML = '<div style="color:var(--muted)">正在读取…</div>';
+  try {
+    const dirs = (await gh(`contents/data/${SY.gid}`) || []).filter(d => d.type === 'dir' && d.name.startsWith(ym + '-')).map(d => d.name).sort().reverse();
+    const days = [];
+    let i = 0;
+    const work = async () => { while (i < dirs.length) { const day = dirs[i++]; const row = { day, tot: {} };
+      for (const it of (await gh(`contents/data/${SY.gid}/${day}`) || [])) {
+        if (!it.name.endsWith('.json')) continue;
+        const k = day + '/' + it.name;
+        if (!HI.cache[k] || HI.cache[k].sha !== it.sha) {
+          try { const d = await gh(`contents/data/${SY.gid}/${day}/${encodeURIComponent(it.name)}`); const v = await unseal(b64d(d.content));
+            HI.cache[k] = { sha: it.sha, name: v.name, total: machineTotal({ files: v.files || [] }) }; } catch { continue; }
+        }
+        row.tot[HI.cache[k].name] = HI.cache[k].total;
+      }
+      if (Object.keys(row.tot).length) days.push(row); } };
+    await Promise.all([work(), work(), work(), work()]);
+    days.sort((a, b) => b.day.localeCompare(a.day));
+    if (!days.length) { $('histBody').innerHTML = '<div style="color:var(--muted)">这个月没有记录</div>'; return; }
+    const names = [...new Set(days.flatMap(d => Object.keys(d.tot)))].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+    const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+    const colSum = n => days.reduce((a, d) => a + (d.tot[n] || 0), 0), all = days.reduce((a, d) => a + sum(d.tot), 0);
+    const md = day => +day.slice(5, 7) + '.' + +day.slice(8, 10);
+    $('histBody').innerHTML = `<table style="width:100%"><thead><tr><th>日期</th>${names.map(n => `<th class="num">${esc(n)}</th>`).join('')}<th class="num">合计</th></tr></thead><tbody>
+      ${days.map(d => `<tr data-day="${d.day}" style="cursor:pointer"><td><a href="#">${md(d.day)}</a></td>${names.map(n => `<td class="num">${d.tot[n] ? fmt(d.tot[n]) : ''}</td>`).join('')}<td class="num"><b>${fmt(sum(d.tot))}</b></td></tr>`).join('')}
+      <tr style="border-top:2px solid #d0d5dc"><td><b>本月 ${days.length} 天</b></td>${names.map(n => `<td class="num"><b>${fmt(colSum(n))}</b></td>`).join('')}<td class="num"><b style="color:#2563eb">${fmt(all)}</b></td></tr></tbody></table>`;
+    $('histBody').querySelectorAll('tr[data-day]').forEach(tr => tr.onclick = e => { e.preventDefault();
+      $('date').value = md(tr.dataset.day); $('histDlg').close(); reportEdited = false; updateReport(); syncDay(); });
+  } catch (e) { $('histBody').innerHTML = `<div class="err">读取失败：${esc(e.message)}</div>`; }
+}
+$('histBtn').onclick = () => {
+  if (!SY.key) { alert('历史记录存在同步里，先点「☁ 同步设置」填好组密码。'); return; }
+  const d = SY.day ? new Date(SY.day) : new Date(); HI.y = d.getFullYear(); HI.m = d.getMonth() + 1;
+  $('histDlg').showModal(); histLoad();
+};
+$('histPrev').onclick = () => { if (--HI.m < 1) { HI.m = 12; HI.y--; } histLoad(); };
+$('histNext').onclick = () => { if (++HI.m > 12) { HI.m = 1; HI.y++; } histLoad(); };
+$('histClose').onclick = () => $('histDlg').close();
 
 load();
 render();
