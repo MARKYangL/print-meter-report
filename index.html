@@ -91,12 +91,9 @@
   <label style="font-size:14px">这台电脑叫 <input id="ftName" type="text" style="width:140px"></label>
   <div style="margin:12px 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center"><b>发给</b><button id="ftRefresh" style="padding:3px 10px;font-size:13px">刷新</button></div>
   <div id="ftPeers"></div>
-  <div style="margin:12px 0 6px;font-size:14px"><b>要发的文件</b>　<span style="font-size:12px;color:var(--muted)">勾上的发出去，不勾的留在本机</span></div>
-  <div id="ftDrop" style="border:2px dashed #c4cad3;border-radius:10px;padding:12px;text-align:center;font-size:13px;color:var(--muted)">
-    把文件夹<b>拖到这里</b>，或 <button id="ftAddDir" style="padding:2px 10px;font-size:13px">选文件夹</button> <button id="ftAddFiles" style="padding:2px 10px;font-size:13px">选文件</button> <button id="ftClear" style="padding:2px 10px;font-size:13px">清空</button>
-  </div>
-  <div id="ftList" style="font-size:13px;margin-top:8px;max-height:40vh;overflow:auto"></div>
-  <div id="ftSum" style="font-size:14px;margin-top:6px"></div>
+  <div style="margin:12px 0 6px;font-size:14px"><b>要发的文件</b></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ftAddDir">+ 添加文件夹</button><button id="ftAddFiles">+ 添加文件</button><button id="ftClear">清空</button></div>
+  <div id="ftList" style="font-size:13px;color:var(--muted);margin-top:8px"></div>
   <input id="ftDirIn" type="file" webkitdirectory hidden><input id="ftFileIn" type="file" multiple hidden>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button id="ftClose">关闭</button><button id="ftGo" class="primary">发送</button></div>
 </dialog>
@@ -1042,42 +1039,13 @@ async function receive(m, dir) {
 }
 
 // ---- 发送面板
-// 把选中的文件按文件夹分组（自动跳过大家共有的上层文件夹，比如整个日期文件夹）
-function ftGroups() {
-  const dirs = FT.files.map(f => f.path.split('/').slice(0, -1));
-  let common = 0; const minLen = Math.min(...dirs.map(d => d.length), 99);
-  while (dirs.length && common < minLen && dirs.every(d => d[common] === dirs[0][common])) common++;
-  const depth = Math.min(common, Math.max(0, minLen - 1));
-  const map = new Map();
-  for (const f of FT.files) {
-    const parts = f.path.split('/'), key = parts.slice(0, depth + 1).join('/');
-    if (!map.has(key)) map.set(key, { key, name: parts[Math.min(depth, parts.length - 1)], files: [], size: 0, meters: 0, tpf: 0 });
-    const g = map.get(key); g.files.push(f); g.size += f.file.size;
-    if (f.meters != null) { g.meters += f.meters; g.tpf++; }
-  }
-  return [...map.values()];
-}
 function ftRender() {
-  const groups = ftGroups(); FT.groups = groups;
-  const off = FT.off || (FT.off = new Set());
-  $('ftList').innerHTML = groups.length ? groups.map((g, i) => `<label style="display:flex;gap:8px;align-items:center;padding:5px 2px;border-bottom:1px solid #eef0f3">
-      <input type="checkbox" data-g="${i}" ${off.has(g.key) ? '' : 'checked'}>
-      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(g.key)}">${esc(g.name)}</span>
-      <b style="white-space:nowrap">${g.tpf ? fmt(g.meters) + ' 米' : ''}</b>
-      <span style="color:var(--muted);white-space:nowrap;width:70px;text-align:right">${human(g.size)}</span>
-      <button class="link" data-gx="${i}" title="移除">✕</button></label>`).join('')
-    : '<div style="color:var(--muted)">还没选文件</div>';
-  const on = groups.filter(g => !off.has(g.key)), rest = groups.filter(g => off.has(g.key));
-  const mOn = on.reduce((a, g) => a + g.meters, 0), mRest = rest.reduce((a, g) => a + g.meters, 0);
-  const anyM = groups.some(g => g.tpf), sizeOn = on.reduce((a, g) => a + g.size, 0);
-  $('ftSum').innerHTML = !groups.length ? '' : anyM
-    ? `勾选的发出去：<b style="color:#2563eb">${fmt(mOn)} 米</b>（${human(sizeOn)}）　不勾的留在本机：<b>${fmt(mRest)} 米</b>`
-    : `勾选的发出去：${on.length} 个，${human(sizeOn)}`;
-  document.querySelectorAll('#ftList [data-g]').forEach(c => c.onchange = () => { const k = groups[c.dataset.g].key; c.checked ? off.delete(k) : off.add(k); ftRender(); });
-  document.querySelectorAll('#ftList [data-gx]').forEach(b => b.onclick = e => { e.preventDefault(); const g = groups[b.dataset.gx]; FT.files = FT.files.filter(f => !g.files.includes(f)); off.delete(g.key); ftRender(); });
-  $('ftGo').disabled = !on.length;
+  const total = FT.files.reduce((s, f) => s + f.file.size, 0);
+  const tops = [...new Set(FT.files.map(f => f.path.split('/')[0]))];
+  $('ftList').textContent = FT.files.length ? `已选 ${FT.files.length} 个文件，共 ${human(total)}：${tops.slice(0, 8).join('、')}${tops.length > 8 ? ' 等' : ''}` : '还没选文件';
   $('ftPeers').innerHTML = FT.peers.length ? FT.peers.map(p => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0"><label style="display:flex;gap:8px;align-items:center"><input type="radio" name="ftTo" value="${esc(p.id)}"> ${esc(p.name)}</label><label style="font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center"><input type="checkbox" class="ftAutoP" data-id="${esc(p.id)}" ${FT.auto.has(p.id) ? 'checked' : ''}> 它发来的自动接收</label></div>`).join('')
     : '<div style="color:var(--muted);font-size:13px">同组里还没有别的电脑在线。对方要打开这个网页，并且用同一个组密码设置好同步。</div>';
+  $('ftGo').disabled = !FT.files.length;
   document.querySelectorAll('.ftAutoP').forEach(c => c.onchange = () => { if (c.checked) FT.auto.add(c.dataset.id); else FT.auto.delete(c.dataset.id); saveAuto(); });
 }
 $('ftBtn').onclick = async () => {
@@ -1088,32 +1056,18 @@ $('ftBtn').onclick = async () => {
 };
 $('ftName').onchange = e => { FT.name = e.target.value.trim() || FT.name; try { localStorage.setItem('mishu-dev-name', FT.name); } catch {} announce(); };
 $('ftRefresh').onclick = async () => { $('ftPeers').innerHTML = '<div style="color:var(--muted);font-size:13px">正在找…</div>'; await loadPeers(); ftRender(); };
-const addPicked = async list => {
-  const added = [];
-  for (const f of list) { const path = f.webkitRelativePath || f.fullPath || f.name; if (!FT.files.some(x => x.path === path)) { const it = { path, file: f }; FT.files.push(it); added.push(it); } }
-  ftRender();
-  for (const it of added) if (/\.tpf$/i.test(it.path) && it.file.size < 200e6) {
-    try { it.meters = parseTpf(await it.file.arrayBuffer(), it.file.name).meters; } catch {}
-  }
-  if (added.some(it => it.meters != null)) ftRender();
-};
-{ const dz = $('ftDlg');
-  dz.addEventListener('dragover', e => { e.preventDefault(); $('ftDrop').style.borderColor = '#2563eb'; });
-  dz.addEventListener('dragleave', e => { if (e.target === $('ftDrop')) $('ftDrop').style.borderColor = ''; });
-  dz.addEventListener('drop', async e => { e.preventDefault(); $('ftDrop').style.borderColor = ''; addPicked(await droppedFiles(e)); });
-}
+const addPicked = list => { for (const f of list) { const path = f.webkitRelativePath || f.name; if (!FT.files.some(x => x.path === path)) FT.files.push({ path, file: f }); } ftRender(); };
 $('ftAddDir').onclick = () => $('ftDirIn').click();
 $('ftAddFiles').onclick = () => $('ftFileIn').click();
 $('ftDirIn').onchange = e => { addPicked([...e.target.files]); e.target.value = ''; };
 $('ftFileIn').onchange = e => { addPicked([...e.target.files]); e.target.value = ''; };
-$('ftClear').onclick = () => { FT.files = []; FT.off = new Set(); ftRender(); };
+$('ftClear').onclick = () => { FT.files = []; ftRender(); };
 $('ftClose').onclick = () => $('ftDlg').close();
 $('ftGo').onclick = () => {
   const to = document.querySelector('input[name=ftTo]:checked');
   if (!to) { alert('先选要发给哪台电脑'); return; }
   const peer = FT.peers.find(p => p.id === to.value);
-  const off = FT.off || new Set(), files = (FT.groups || []).filter(g => !off.has(g.key)).flatMap(g => g.files);
-  FT.files = FT.files.filter(f => !files.includes(f)); FT.off = new Set(); $('ftDlg').close();
+  const files = FT.files; FT.files = []; $('ftDlg').close();
   sendFiles(peer, files);
 };
 
