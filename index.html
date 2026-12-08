@@ -53,6 +53,7 @@
   <h1>打印米数日报</h1>
   <p class="sub">每台机器把当天的 .tpf 文件（或整个日期文件夹）拖到对应的框里，右边自动生成日报，点「复制日报」粘贴到记事本或微信就行。文件只在本机读取，不会上传。</p>
 
+  <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
   <div class="bar">
     <label>日期 <input type="text" id="date" style="width:70px" placeholder="12.6" autocomplete="off"></label>
     <button id="toToday" style="display:none;background:#fff7ed;border-color:#fdba74;color:#c2410c">在看以前的记录 · 回到今天</button>
@@ -131,6 +132,8 @@
   <input id="syncRepo" type="text" style="width:100%" placeholder="MARKYangL/print-meter-data">
   <label style="display:block;font-size:14px;margin:10px 0 4px">访问密钥（GitHub Token）</label>
   <input id="syncToken" type="password" style="width:100%" placeholder="github_pat_…">
+  <label style="display:block;font-size:14px;margin:10px 0 4px">密钥到期日 <span style="font-size:12px;color:var(--muted)">（生成密钥时 Expiration 那里的日期；填了以后，所有电脑都会提前 7 天提醒）</span></label>
+  <input id="syncExp" type="date">
   </details>
   <div id="inviteBox" style="display:none;margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px">
     <div style="font-size:14px;margin-bottom:6px"><b>邀请链接</b></div>
@@ -612,7 +615,17 @@ async function droppedFiles(e) {
 $('report').oninput = () => { reportEdited = true; };
 $('date').oninput = () => { reportEdited = false; updateReport(); clearTimeout(dateT); dateT = setTimeout(syncDay, 900); };
 let dateT;
-$('tIn').oninput = $('tOut').oninput = () => { save(); reportEdited = false; updateReport(); };
+$('tIn').oninput = $('tOut').oninput = () => {
+  if ($('date').value.trim() === todayMD()) save();   // 本机记住今天的时间
+  reportEdited = false; updateReport();
+  SY.timesAt = Date.now(); clearTimeout(SY.timesT); SY.timesT = setTimeout(pushTimes, 1200);
+};
+// 上下班时间跟着每天的数据存：data/<组>/<日期>/_day.json
+async function pushTimes() {
+  const day = SY.day; if (!day || !SY.key) return;
+  try { const r = await ghPut(`contents/data/${SY.gid}/${day}/_day.json`, { tIn: $('tIn').value, tOut: $('tOut').value, t: SY.timesAt || Date.now() }, `${day} 时间`);
+    if (r && r.content) SY.shas[day + '/_day'] = r.content.sha; } catch {}
+}
 $('addMachine').onclick = () => { machines.push(newMachine(machines.length + '号机')); save(); render(); };
 $('clearAll').onclick = () => {
   if (!confirm('清空所有机器的文件？')) return;
@@ -713,6 +726,15 @@ async function pull() {
     let changed = false;
     for (const it of (Array.isArray(list) ? list : [])) {
       if (!it.name.endsWith('.json')) continue;
+      if (it.name === '_day.json') {
+        if (SY.shas[day + '/_day'] === it.sha) continue;
+        try { const d = await gh(`contents/data/${SY.gid}/${day}/_day.json`); if (!d || SY.day !== day) return; SY.shas[day + '/_day'] = d.sha;
+          const v = await unseal(b64d(d.content));
+          if ((v.t || 0) > (SY.timesAt || 0)) { $('tIn').value = v.tIn || ''; $('tOut').value = v.tOut || ''; SY.timesAt = v.t; changed = true; }
+        } catch {}
+        continue;
+      }
+      if (it.name[0] === '_') continue;
       const name = it.name.slice(0, -5), key = day + '/' + name;
       if (SY.shas[key] === it.sha || SY.busy.has(name)) continue;
       const d = await gh(`contents/data/${SY.gid}/${day}/${encodeURIComponent(it.name)}`);
@@ -733,18 +755,41 @@ function syncDay() {
   if (!SY.cfg) return Promise.resolve();
   const day = dayKey(); if (!day) return Promise.resolve();
   if (day !== SY.day) {
-    if (SY.day) machines.forEach(m => { m.files = []; m.updatedAt = 0; m.synced = false; });   // 换了日期才清空
+    if (SY.day) {   // 换了日期才清空
+      machines.forEach(m => { m.files = []; m.updatedAt = 0; m.synced = false; });
+      let st = {}; try { st = JSON.parse(localStorage.getItem('mishu-settings') || '{}'); } catch {}
+      const today = $('date').value.trim() === todayMD();
+      $('tIn').value = today ? st.tIn || '' : ''; $('tOut').value = today ? st.tOut || '' : ''; SY.timesAt = 0;
+    }
     SY.day = day; SY.shas = {};
     render(); syState('正在读取 ' + $('date').value + ' 的数据…');
     SY.loading = pull();
   }
   return SY.loading || Promise.resolve();
 }
+// 密钥到期日存在仓库里（data/_meta.json，所有组共用一个密钥，所以不加密），每台电脑都能提醒
+async function saveMeta(meta) {
+  const path = 'contents/data/_meta.json';
+  return ghWrite(async () => { const old = await gh(path).catch(() => null);
+    return gh(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'meta', content: b64e(JSON.stringify(meta)), ...(old ? { sha: old.sha } : {}) }) }); });
+}
+async function loadMeta() { try { const d = await gh('contents/data/_meta.json'); if (d) { SY.exp = JSON.parse(b64d(d.content)).exp || ''; checkExp(); } } catch {} }
+function checkExp() {
+  const w = $('expWarn'); if (!SY.exp || !SY.cfg) { w.style.display = 'none'; return; }
+  const days = Math.round((new Date(SY.exp + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);   // 0 = 今天到期
+  if (days > 7) { w.style.display = 'none'; return; }
+  w.style.display = '';
+  const ok = days >= 0;
+  w.style.background = ok ? '#fff7ed' : '#fef2f2'; w.style.border = '1px solid ' + (ok ? '#fdba74' : '#fca5a5'); w.style.color = ok ? '#9a3412' : '#991b1b';
+  w.innerHTML = (days > 0 ? `⚠ 同步密钥还有 <b>${days} 天</b>到期（${SY.exp}）。` : days === 0 ? `⚠ 同步密钥<b>今天</b>到期（${SY.exp}）。` : `⚠ 同步密钥已经过期（${SY.exp}），同步、传文件、历史都用不了了。`)
+    + '请到 GitHub 重新生成一个密钥，在「☁ 同步设置」→「访问密钥」里换上并填新的到期日，再把新的邀请链接发给同事。';
+}
+setInterval(checkExp, 3600e3);
 async function startSync() {
   clearInterval(SY.poll);
   if (!SY.cfg || !SY.cfg.pass) { SY.cfg = SY.cfg && SY.cfg.pass ? SY.cfg : null; SY.key = null; ftStop(); syState('未开启同步'); return; }
   const g = await groupOf(SY.cfg.pass); SY.gid = g.gid; SY.key = g.key;
-  SY.day = ''; syncDay();
+  SY.day = ''; syncDay(); loadMeta();
   SY.poll = setInterval(() => { if (!document.hidden) pull(); }, 20000);
   ftStart();
 }
@@ -754,6 +799,7 @@ function openSync(pre) {
   $('syncRepo').value = c.repo || 'MARKYangL/print-meter-data';
   $('syncToken').value = c.token || ''; $('syncPass').value = c.pass || '';
   $('syncKeyBox').open = !c.token;
+  $('syncExp').value = SY.exp || '';
   $('syncMsg').textContent = pre ? '已从邀请链接填好访问密钥，输入你们组的密码就行。' : '';
   $('syncMsg').style.color = '';
   showInvite(); $('syncDlg').showModal();
@@ -792,6 +838,8 @@ $('syncSave').onclick = async () => {
     const j = await r.json();
     if (j.permissions && !j.permissions.push) throw new Error('密钥没有写入权限，请给 Contents 选 Read and write');
     SY.cfg = cfg; try { localStorage.setItem('mishu-sync', JSON.stringify(cfg)); } catch {}
+    const exp = $('syncExp').value;
+    if (exp && exp !== SY.exp) { SY.exp = exp; checkExp(); saveMeta({ exp }).catch(() => {}); }
     $('syncDlg').close();
     if (changedGroup && SY.gid) machines.forEach(m => { m.files = []; m.updatedAt = 0; });   // 换组：清掉上一组的数据
     const local = machines.filter(m => m.files.length);
@@ -926,7 +974,7 @@ async function sendFiles(peer, files) {
   const total = files.reduce((s, f) => s + f.file.size, 0);
   const pc = new RTCPeerConnection(ICE);
   const ch = pc.createDataChannel('files', { ordered: true });
-  ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = 1 << 20; let ui = 0;
+  ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = 2 << 20; let ui = 0;
   const j = mkJob(pc); let asked = false;
   j.onAbort = () => { clearInterval(ui); if (ch.readyState === 'open') try { ch.send(JSON.stringify({ t: 'cancel' })); } catch {} else if (asked) send(peer.id, { type: 'cancel', id, t: Date.now() }).catch(() => {}); };
   try {
@@ -947,15 +995,16 @@ async function sendFiles(peer, files) {
       prog(`正在发给「${peer.name}」：${human(d)} / ${human(total)}`, d / total, rate(d, total, rs)); }, 400);
     for (const f of files) {
       ch.send(JSON.stringify({ t: 'file', path: f.path, size: f.file.size }));
-      const reader = f.file.stream().getReader();
-      for (;;) {
-        const { done, value } = await reader.read(); if (done) break;
-        for (let o = 0; o < value.byteLength; o += 65536) {
+      // 一次从硬盘读 4MB，按每块 256KB 发（浏览器允许的最大块），发送队列保持在 8MB 以内（Chrome 超过 16MB 会断开）
+      const CH = Math.min((pc.sctp && pc.sctp.maxMessageSize) || 65536, 262144);
+      for (let off = 0; off < f.file.size; off += 4 << 20) {
+        const buf = await f.file.slice(off, Math.min(off + (4 << 20), f.file.size)).arrayBuffer();
+        for (let o = 0; o < buf.byteLength; o += CH) {
           if (j.done) await j.dead;
           if (ch.readyState !== 'open') throw new Error('连接断开了');
           if (ch.bufferedAmount > (8 << 20)) await race(j, new Promise(r => { ch.onbufferedamountlow = () => { ch.onbufferedamountlow = null; r(); }; }));
-          const part = value.subarray(o, Math.min(o + 65536, value.byteLength));
-          ch.send(part.slice().buffer); sent += part.byteLength;
+          const part = buf.slice(o, Math.min(o + CH, buf.byteLength));
+          ch.send(part); sent += part.byteLength;
         }
       }
       ch.send(JSON.stringify({ t: 'end' }));
@@ -1042,7 +1091,7 @@ async function receive(m, dir) {
     const parts = path.split('/').filter(p => p && p !== '..' && p !== '.');
     if (!dir) return { name: parts.join('_'), chunks: [] };
     let d = dir; for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
-    return { w: await (await d.getFileHandle(parts[parts.length - 1], { create: true })).createWritable() };
+    return { w: await (await d.getFileHandle(parts[parts.length - 1], { create: true })).createWritable(), buf: [], n: 0 };
   };
   pc.ondatachannel = ({ channel: ch }) => {
     ch.binaryType = 'arraybuffer'; chan = ch;
@@ -1053,7 +1102,7 @@ async function receive(m, dir) {
         if (c.t === 'cancel') return j.abort('对方取消了');
         if (c.t === 'file') { if (!t0) t0 = Date.now(); cur = await open(c.path); }
         else if (c.t === 'end') {
-          if (cur.w) await cur.w.close();
+          if (cur.w) { if (cur.buf.length) await cur.w.write(new Blob(cur.buf)); await cur.w.close(); }
           else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(cur.chunks)); a.download = cur.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
           cur = null; count++;
         } else if (c.t === 'done') {
@@ -1063,7 +1112,8 @@ async function receive(m, dir) {
           setTimeout(() => { prog(''); pc.close(); }, 10000);
         }
       } else {
-        if (cur.w) await cur.w.write(data); else cur.chunks.push(data);
+        if (cur.w) { cur.buf.push(data); cur.n += data.byteLength; if (cur.n >= 8 << 20) { const blob = new Blob(cur.buf); cur.buf = []; cur.n = 0; await cur.w.write(blob); } }   // 攒 8MB 写一次盘
+        else cur.chunks.push(data);
         got += data.byteLength;
         if (Date.now() - lastUi > 300 || got === m.total) lastUi = Date.now(), ch.send(JSON.stringify({ t: 'got', n: got })), prog(`正在收「${m.fromName}」的文件：${human(got)} / ${human(m.total)}`, got / m.total, rate(got, m.total, rs));
       }
@@ -1123,7 +1173,7 @@ async function histLoad() {
     let i = 0;
     const work = async () => { while (i < dirs.length) { const day = dirs[i++]; const row = { day, tot: {} };
       for (const it of (await gh(`contents/data/${SY.gid}/${day}`) || [])) {
-        if (!it.name.endsWith('.json')) continue;
+        if (!it.name.endsWith('.json') || it.name[0] === '_') continue;
         const k = day + '/' + it.name;
         if (!HI.cache[k] || HI.cache[k].sha !== it.sha) {
           try { const d = await gh(`contents/data/${SY.gid}/${day}/${encodeURIComponent(it.name)}`); const v = await unseal(b64d(d.content));
