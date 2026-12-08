@@ -54,7 +54,8 @@
   <p class="sub">每台机器把当天的 .tpf 文件（或整个日期文件夹）拖到对应的框里，右边自动生成日报，点「复制日报」粘贴到记事本或微信就行。文件只在本机读取，不会上传。</p>
 
   <div class="bar">
-    <label>日期 <input type="text" id="date" style="width:70px" placeholder="12.6"></label>
+    <label>日期 <input type="text" id="date" style="width:70px" placeholder="12.6" autocomplete="off"></label>
+    <button id="toToday" style="display:none;background:#fff7ed;border-color:#fdba74;color:#c2410c">在看以前的记录 · 回到今天</button>
     <label>上班 <input type="time" id="tIn"></label>
     <label>下班 <input type="time" id="tOut"></label>
     <button id="syncBtn">☁ 同步设置</button>
@@ -272,8 +273,9 @@ function load() {
   machines = names.map(newMachine);
   $('tIn').value = s.tIn || '';
   $('tOut').value = s.tOut || '';
-  if (!$('date').value) { const d = new Date(); $('date').value = `${d.getMonth() + 1}.${d.getDate()}`; }
+  $('date').value = todayMD();   // 打开网页总是今天（按电脑的日期）
 }
+function todayMD() { const d = new Date(); return `${d.getMonth() + 1}.${d.getDate()}`; }
 
 // 种类：当天 / 提前打印 / 补图
 function kindOf(tags) { return tags.includes('补图') ? 'bu' : tags.includes('提前打印') ? 'early' : 'normal'; }
@@ -287,6 +289,12 @@ function nextDay(s) {
 
 // ---------- 读文件 ----------
 async function addFiles(machine, files) {
+  // 正在看以前的记录时拖文件：问一下加到哪天
+  const cur = $('date').value.trim();
+  if (cur && cur !== todayMD() && machines.some(m => m.files.length)
+      && confirm(`现在显示的是 ${cur} 的记录。\n\n点「确定」：加到今天（${todayMD()}）\n点「取消」：加到 ${cur}`)) {
+    $('date').value = todayMD(); reportEdited = false; await syncDay();
+  }
   // 没拖文件夹时，用文件保存日期里最多的那天当日期（只在第一次加文件时）
   const hasFolderDate = files.some(f => (f.webkitRelativePath || f.fullPath || '').split('/').some(x => /^\d{1,2}\.\d{1,2}$/.test(x.trim())));
   if (!hasFolderDate && !machines.some(m => m.files.length)) {
@@ -571,6 +579,7 @@ function render() {
 }
 
 function updateReport(force) {
+  $('toToday').style.display = $('date').value.trim() && $('date').value.trim() !== todayMD() ? '' : 'none';
   const { text, grand } = buildReport();
   $('grand').textContent = fmt(grand);
   if (!reportEdited || force) $('report').value = text;
@@ -1145,6 +1154,7 @@ $('histBtn').onclick = () => {
 $('histPrev').onclick = () => { if (--HI.m < 1) { HI.m = 12; HI.y--; } histLoad(); };
 $('histNext').onclick = () => { if (++HI.m > 12) { HI.m = 1; HI.y++; } histLoad(); };
 $('histClose').onclick = () => $('histDlg').close();
+$('toToday').onclick = () => { $('date').value = todayMD(); reportEdited = false; updateReport(); syncDay(); };
 
 load();
 render();
