@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>打印米数日报</title>
+<title>打印米数</title>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --text:#1d2329; --muted:#6b7480; --accent:#2563eb; --warn:#c2410c; --ok:#15803d; }
   * { box-sizing:border-box; }
@@ -50,7 +50,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数日报</h1>
+  <h1>打印米数</h1>
   <p class="sub">每台机器把当天的 .tpf 文件（或整个日期文件夹）拖到对应的框里，右边自动生成日报，点「复制日报」粘贴到记事本或微信就行。文件只在本机读取，不会上传。</p>
 
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
@@ -428,7 +428,7 @@ function buildReport() {
   const d = reportData();
   const out = [];
   const totalLabel = d.list.length === 2 ? '两台总计' : d.list.length > 2 ? `${d.list.length}台总计` : '总计';
-  out.push(`========  ${d.date} 打印米数日报  ========`);
+  out.push(`========  ${d.date} 打印米数  ========`);
   out.push('');
   d.list.forEach(m => {
     out.push(`【${m.name}】  总计 ${fmt(m.total)} 米`);
@@ -462,7 +462,7 @@ function drawReport() {
   // 标题
   g.fillStyle = '#1e40af'; g.fillRect(0, 0, W, 86);
   g.fillStyle = '#fff'; g.font = F(700, 24); g.textBaseline = 'middle';
-  g.fillText(`${d.date} 打印米数日报`, P, 36);
+  g.fillText(`${d.date} 打印米数`, P, 36);
   g.font = F(400, 14); g.globalAlpha = .85;
   g.fillText(d.tIn || d.tOut ? `上班 ${d.tIn || '--'}　下班 ${d.tOut || '--'}` : ' ', P, 64); g.globalAlpha = 1;
   g.textAlign = 'right'; g.font = F(400, 13); g.fillText(d.list.length === 2 ? '两台总计' : '总计', W - P, 30);
@@ -502,7 +502,7 @@ $('makeImg').onclick = async () => {
   let copied = false;
   try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied = true; } catch {}
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `${$('date').value || ''} 打印米数日报.png`; a.click();
+  a.download = `${$('date').value || ''} 打印米数.png`; a.click();
   const b = $('makeImg'); b.textContent = copied ? '图片已复制并保存' : '图片已保存'; setTimeout(() => b.textContent = '生成图片', 2000);
 };
 
