@@ -486,6 +486,7 @@ $('makeImg').onclick = async () => {
 };
 
 // ---------- 界面 ----------
+let DRAG = null;
 function render() {
   const box = $('machines');
   box.innerHTML = '';
@@ -494,9 +495,9 @@ function render() {
     card.className = 'card';
     const rows = m.files.map((f, i) => f.error
       ? `<tr class="off"><td></td><td class="fname" title="${esc(f.name)}">${esc(f.name)}</td><td colspan="5" class="err">读取失败：${esc(f.error)}</td><td><button class="link" data-del="${i}">✕</button></td></tr>`
-      : `<tr class="${f.on ? '' : 'off'}">
+      : `<tr class="${f.on ? '' : 'off'}" draggable="true" data-row="${i}">
           <td><input type="checkbox" data-on="${i}" ${f.on ? 'checked' : ''}></td>
-          <td class="fname" title="${esc(f.name)}">${esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
+          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
           <td><input type="text" data-group="${i}" value="${esc(f.group)}"></td>
           <td><input type="text" data-range="${i}" value="${esc(f.range)}"></td>
           <td><select data-kind="${i}">
@@ -506,6 +507,7 @@ function render() {
           <td class="num"><b>${fmt(f.meters)}</b></td>
           <td class="num">${f.images}</td>
           <td><button class="link" data-del="${i}" title="移除">✕</button></td></tr>`).join('');
+    card.dataset.mid = m.id;
     card.innerHTML = `
       <div class="card-h">
         <input type="text" class="mname" value="${esc(m.name)}">
@@ -513,6 +515,7 @@ function render() {
         <span class="tot">总计 <b>${fmt(machineTotal(m))}</b> 米</span>
       </div>
       <div class="drop"><b>把 ${esc(m.name)} 的 .tpf 文件 / 文件夹拖到这里</b><br>或点击选择文件 · <a href="#" data-dir>选择整个文件夹</a></div>
+      ${m.files.length && machines.length > 1 ? '<div style="font-size:12px;color:var(--muted);margin:6px 0 -4px">按住文件名拖到另一台机器，就能把这条记录移过去</div>' : ''}
       ${m.files.length ? `<table><thead><tr><th></th><th>文件名</th><th>组别</th><th>范围</th><th>类型</th><th class="num">米数</th><th class="num">图数</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ''}`;
     box.appendChild(card);
 
@@ -529,7 +532,25 @@ function render() {
     };
     drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
     drop.ondragleave = () => drop.classList.remove('over');
-    drop.ondrop = async e => { e.preventDefault(); drop.classList.remove('over'); addFiles(m, await droppedFiles(e)); };
+    drop.ondrop = async e => { e.preventDefault(); drop.classList.remove('over'); if (DRAG) return; addFiles(m, await droppedFiles(e)); };
+    // 把文件记录拖到另一台机器
+    card.querySelectorAll('tr[data-row]').forEach(tr => {
+      tr.ondragstart = e => {
+        if (e.target.closest && e.target.closest('input,select,button') && e.target !== tr) { e.preventDefault(); return; }
+        DRAG = { from: m, f: m.files[+tr.dataset.row] }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', DRAG.f.name);
+        tr.style.opacity = '.4';
+      };
+      tr.ondragend = () => { tr.style.opacity = ''; DRAG = null; document.querySelectorAll('#machines .card').forEach(c => c.style.outline = ''); };
+    });
+    card.addEventListener('dragover', e => { if (!DRAG) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; card.style.outline = DRAG.from === m ? '' : '3px dashed #2563eb'; });
+    card.addEventListener('dragleave', e => { if (DRAG && !card.contains(e.relatedTarget)) card.style.outline = ''; });
+    card.addEventListener('drop', e => {
+      if (!DRAG) return; e.preventDefault(); card.style.outline = '';
+      const { from, f } = DRAG; DRAG = null;
+      if (from === m || !from.files.includes(f)) return;
+      from.files.splice(from.files.indexOf(f), 1); m.files.push(f);
+      reportEdited = false; save(); dedupe(); render(); markDirty(from); markDirty(m);
+    });
     card.querySelectorAll('[data-on]').forEach(el => el.onchange = () => { const f = m.files[+el.dataset.on]; f.on = el.checked; f.manual = true; reportEdited = false; dedupe(); render(); markDirty(m); });
     card.querySelectorAll('[data-group]').forEach(el => el.oninput = () => { m.files[+el.dataset.group].group = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
     card.querySelectorAll('[data-range]').forEach(el => el.oninput = () => { m.files[+el.dataset.range].range = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
@@ -657,8 +678,8 @@ async function pushMachine(m) {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (!SY.shas[key]) { const cur = await gh(fpath(day, m.name)); if (cur) SY.shas[key] = cur.sha; }
       try {
-        const r = await gh(fpath(day, m.name), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: `${day} ${m.name}`, content: b64e(body), ...(SY.shas[key] ? { sha: SY.shas[key] } : {}) }) });
+        const r = await ghWrite(() => gh(fpath(day, m.name), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: `${day} ${m.name}`, content: b64e(body), ...(SY.shas[key] ? { sha: SY.shas[key] } : {}) }) }), 2);
         SY.shas[key] = r.content.sha; break;
       } catch (e) { if ((e.status === 409 || e.status === 422) && attempt === 0) { delete SY.shas[key]; continue; } throw e; }
     }
@@ -781,11 +802,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // GitHub 同一时间只能写一笔，几台电脑同时写会返回 409：本机的写操作排队，遇到 409 等一下再试
 let ghQ = Promise.resolve();
-function ghWrite(fn) {
+function ghWrite(fn, tries = 5) {
   const run = async () => {
     for (let i = 0; ; i++) {
       try { return await fn(); }
-      catch (e) { if (i >= 5 || ![409, 422, 500, 502, 503].includes(e.status)) throw e; await sleep(400 + Math.random() * 800 * (i + 1)); }
+      catch (e) { if (i >= tries || ![409, 422, 500, 502, 503].includes(e.status)) throw e; await sleep(400 + Math.random() * 800 * (i + 1)); }
     }
   };
   const p = ghQ.then(run, run); ghQ = p.catch(() => {}); return p;
