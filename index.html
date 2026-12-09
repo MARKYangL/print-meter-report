@@ -58,7 +58,7 @@
 <body>
 <div class="wrap">
   <h1>打印米数</h1>
-  <p class="sub">每台机器把当天的 .tpf 文件（或整个日期文件夹）拖到对应的框里，右边自动生成日报，点「复制日报」粘贴到记事本或微信就行。文件只在本机读取，不会上传。</p>
+  <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。</p>
 
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
   <div class="bar">
@@ -467,7 +467,7 @@ function drawReport() {
   const S = 2, W = 560, P = 28, RH = 34;
   let rows = 0;
   d.list.forEach(m => { rows += 1.6 + m.normal.length + earlyGroups(m.early, d.nd).length + m.early.length + (m.bu > 0 ? 1 : 0) + 0.6; });
-  const H = Math.ceil(106 + rows * RH);
+  const H = Math.ceil(106 + rows * RH + 8 * d.list.length);   // 每台机器卡片多 8px 内边距
   const c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
   const g = c.getContext('2d'); g.scale(S, S);
   const F = (w, s) => `${w} ${s}px "Microsoft YaHei","PingFang SC",sans-serif`;
@@ -481,19 +481,21 @@ function drawReport() {
   g.textAlign = 'right'; g.font = F(400, 13); g.fillText(d.list.length > 1 ? '合计' : '总计', W - P, 30);
   g.font = F(700, 26); g.fillText(fmt(d.grand) + ' 米', W - P, 58); g.textAlign = 'left';
 
-  let y = 106;
+  let y = 106, first = true;
   const row = (label, val, opt = {}) => {
+    // 分隔线画在两行之间（每台机器的第一行上面、最后一行下面都不画）
+    if (!first) { g.strokeStyle = '#eef0f3'; g.beginPath(); g.moveTo(P + 16, y); g.lineTo(W - P - 16, y); g.stroke(); }
+    first = false;
     g.font = F(opt.bold ? 700 : 400, 15); g.fillStyle = opt.color || '#1f2937';
     g.fillText(label, P + 16 + (opt.indent || 0), y + RH / 2);
     g.textAlign = 'right'; g.font = F(600, 15); g.fillText(val, W - P - 16, y + RH / 2); g.textAlign = 'left';
-    if (!opt.noline) { g.strokeStyle = '#eef0f3'; g.beginPath(); g.moveTo(P + 16, y + RH); g.lineTo(W - P - 16, y + RH); g.stroke(); }
     y += RH;
   };
   d.list.forEach(m => {
     const h = (1.6 + m.normal.length + earlyGroups(m.early, d.nd).length + m.early.length + (m.bu > 0 ? 1 : 0)) * RH + 8;
     g.fillStyle = '#fff'; g.strokeStyle = '#e3e6ea';
     g.beginPath(); g.roundRect(P, y, W - 2 * P, h, 10); g.fill(); g.stroke();
-    const top = y;
+    const top = y; first = true;
     g.font = F(700, 18); g.fillStyle = '#111827'; g.fillText(m.name, P + 16, y + 28);
     g.textAlign = 'right'; g.fillStyle = '#2563eb'; g.fillText(`${fmt(m.total)} 米`, W - P - 16, y + 28); g.textAlign = 'left';
     y += 1.6 * RH - 4;
@@ -503,7 +505,7 @@ function drawReport() {
       row(`提前打印（${nd}）`, '', { bold: true, color: '#c2410c' });
       xs.forEach(x => row(x.label, fmt(x.meters), { indent: 12 }));
     }
-    if (m.bu > 0) row('补图', fmt(m.bu), { color: '#15803d', noline: true });
+    if (m.bu > 0) row('补图', fmt(m.bu), { color: '#15803d' });
     y = top + h + 0.6 * RH;
   });
   return c;
