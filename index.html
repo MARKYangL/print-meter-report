@@ -11,7 +11,7 @@
   .wrap { max-width:1280px; margin:0 auto; padding:20px 16px 60px; }
   h1 { font-size:22px; margin:0 0 4px; }
   .sub { color:var(--muted); margin:0 0 14px; font-size:13px; }
-  .bar { display:flex; gap:16px; align-items:center; flex-wrap:wrap; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; }
+  .bar { display:flex; gap:12px 16px; align-items:center; flex-wrap:wrap; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; }
   .bar label { display:flex; align-items:center; gap:6px; font-size:14px; }
   input[type=text], input[type=time] { font:inherit; font-size:14px; padding:5px 8px; border:1px solid var(--line); border-radius:6px; }
   button { font:inherit; font-size:14px; padding:6px 13px; border-radius:7px; border:1px solid var(--line); background:var(--card); cursor:pointer; }
@@ -44,7 +44,14 @@
   textarea { width:100%; height:560px; border:none; padding:14px; font-family:Consolas,"SimSun","NSimSun",monospace; font-size:15px; line-height:1.55; resize:vertical; outline:none; }
   .rbtns { display:flex; gap:8px; padding:10px 14px; border-top:1px solid var(--line); flex-wrap:wrap; }
   .note { color:var(--muted); font-size:12px; padding:8px 14px 12px; line-height:1.6; }
-  .grand { font-size:14px; color:var(--muted); margin-left:auto; }
+  .grand { font-size:14px; color:var(--muted); white-space:nowrap; padding-left:6px; border-left:1px solid var(--line); }
+  .bar .grp { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .drop.slim { margin:8px 14px; padding:6px; border-width:1px; font-size:13px; }
+  .mtools { display:flex; gap:8px; justify-content:center; margin:-4px 0 16px; }
+  .mtools button { font-size:13px; padding:5px 12px; color:var(--muted); background:transparent; border-style:dashed; }
+  .card-h .rm { color:#9aa3ae; font-size:15px; padding:2px 6px; }
+  .card-h .rm:hover { color:var(--warn); }
+  details.note summary { cursor:pointer; }
   .grand b { font-size:22px; color:var(--accent); }
 </style>
 </head>
@@ -55,21 +62,26 @@
 
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
   <div class="bar">
-    <label>日期 <input type="text" id="date" style="width:70px" placeholder="12.6" autocomplete="off"></label>
-    <button id="toToday" style="display:none;background:#fff7ed;border-color:#fdba74;color:#c2410c">在看以前的记录 · 回到今天</button>
-    <label>上班 <input type="time" id="tIn"></label>
-    <label>下班 <input type="time" id="tOut"></label>
-    <button id="syncBtn">☁ 同步设置</button>
-    <button id="ftBtn">📁 传文件</button>
-    <button id="histBtn">📅 历史</button>
-    <span id="syncState" style="font-size:13px;color:var(--muted)">未开启同步</span>
-    <button id="addMachine">+ 添加机器</button>
-    <button id="clearAll">全部清空</button>
-    <span class="grand">两台总计 <b id="grand">0.00</b> 米</span>
+    <div class="grp">
+      <label>日期 <input type="text" id="date" style="width:64px" placeholder="12.6" autocomplete="off"></label>
+      <button id="toToday" style="display:none;background:#fff7ed;border-color:#fdba74;color:#c2410c">在看以前的记录 · 回到今天</button>
+      <label>上班 <input type="time" id="tIn"></label>
+      <label>下班 <input type="time" id="tOut"></label>
+    </div>
+    <div class="grp" style="margin-left:auto">
+      <span id="syncState" style="font-size:12px;color:var(--muted)">未开启同步</span>
+      <button id="syncBtn">☁ 同步设置</button>
+      <button id="ftBtn">📁 传文件</button>
+      <button id="histBtn">📅 历史</button>
+    </div>
+    <span class="grand">合计 <b id="grand">0.00</b> 米</span>
   </div>
 
   <div class="layout">
-    <div id="machines"></div>
+    <div>
+      <div id="machines"></div>
+      <div class="mtools"><button id="addMachine">+ 添加机器</button><button id="clearAll">全部清空</button></div>
+    </div>
     <div class="card" style="position:sticky;top:12px">
       <div class="card-h"><b>日报</b><span style="font-size:12px;color:var(--muted)">（可以直接改）</span></div>
       <textarea id="report" spellcheck="false"></textarea>
@@ -78,13 +90,14 @@
         <button class="primary" id="makeImg" style="background:#15803d;border-color:#15803d">生成图片</button>
         <button id="saveTxt">保存为 txt</button>
       </div>
-      <div class="note">
+      <details class="note"><summary>使用说明</summary>
         · 米数 = 排版文件里的页面长度（实际出到 prn 的长度）。<br>
         · 文件名带「提前打印」的，日报里自动标成第二天的日期，比如（12.7）。<br>
         · 文件名带「补图」的，在该机器下合成一行「补图」，米数算进它所在机器的总计。<br>
         · 取消后重新排版再打的文件（批次都已在别的文件里出现过）会自动标成「重打，不计」，只算原文件的长度。判断不对的话，手动勾上或去掉就行。<br>
-        · 组别、范围可以在表格里直接改，日报跟着变。
-      </div>
+        · 组别、范围可以在表格里直接改，日报跟着变。<br>
+        · 按住文件名（前面有 ⠿）拖到另一台机器，就能把这条记录移过去。
+      </details>
     </div>
   </div>
 </div>
@@ -427,7 +440,7 @@ function reportData() {
 function buildReport() {
   const d = reportData();
   const out = [];
-  const totalLabel = d.list.length === 2 ? '两台总计' : d.list.length > 2 ? `${d.list.length}台总计` : '总计';
+  const totalLabel = d.list.length > 1 ? '合计' : '总计';
   out.push(`========  ${d.date} 打印米数  ========`);
   out.push('');
   d.list.forEach(m => {
@@ -465,7 +478,7 @@ function drawReport() {
   g.fillText(`${d.date} 打印米数`, P, 36);
   g.font = F(400, 14); g.globalAlpha = .85;
   g.fillText(d.tIn || d.tOut ? `上班 ${d.tIn || '--'}　下班 ${d.tOut || '--'}` : ' ', P, 64); g.globalAlpha = 1;
-  g.textAlign = 'right'; g.font = F(400, 13); g.fillText(d.list.length === 2 ? '两台总计' : '总计', W - P, 30);
+  g.textAlign = 'right'; g.font = F(400, 13); g.fillText(d.list.length > 1 ? '合计' : '总计', W - P, 30);
   g.font = F(700, 26); g.fillText(fmt(d.grand) + ' 米', W - P, 58); g.textAlign = 'left';
 
   let y = 106;
@@ -532,16 +545,17 @@ function render() {
     card.innerHTML = `
       <div class="card-h">
         <input type="text" class="mname" value="${esc(m.name)}">
-        <button class="link" data-rm title="删除这台机器">删除机器</button>
         <span class="tot">总计 <b>${fmt(machineTotal(m))}</b> 米</span>
+        <button class="link rm" data-rm title="删除这台机器">✕</button>
       </div>
-      <div class="drop"><b>把 ${esc(m.name)} 的 .tpf 文件 / 文件夹拖到这里</b><br>或点击选择文件 · <a href="#" data-dir>选择整个文件夹</a></div>
-      ${m.files.length && machines.length > 1 ? '<div style="font-size:12px;color:var(--muted);margin:6px 0 -4px">按住文件名拖到另一台机器，就能把这条记录移过去</div>' : ''}
-      ${m.files.length ? `<table><thead><tr><th></th><th>文件名</th><th>组别</th><th>范围</th><th>类型</th><th class="num">米数</th><th class="num">图数</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ''}`;
+      ${m.files.length
+        ? `<div class="drop slim"><b class="add">+ 继续添加</b>：把文件 / 文件夹拖到这里，或点击选择 · <a href="#" data-dir>选择整个文件夹</a></div>`
+        : `<div class="drop"><b>把 ${esc(m.name)} 的 .tpf 文件 / 文件夹拖到这里</b><br>或点击选择文件 · <a href="#" data-dir>选择整个文件夹</a></div>`}
+      ${m.files.length ? `<table><thead><tr><th></th><th>文件名${machines.length > 1 ? ' <span style="font-weight:400">（按住可拖到别的机器）</span>' : ''}</th><th>组别</th><th>范围</th><th>类型</th><th class="num">米数</th><th class="num">图数</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ''}`;
     box.appendChild(card);
 
     // 事件
-    card.querySelector('.mname').oninput = e => { m.name = e.target.value.trim() || '机器'; save(); updateReport(); card.querySelector('.drop b').textContent = `把 ${m.name} 的 .tpf 文件 / 文件夹拖到这里`; };
+    card.querySelector('.mname').oninput = e => { m.name = e.target.value.trim() || '机器'; save(); updateReport(); const db = card.querySelector('.drop b:not(.add)'); if (db) db.textContent = `把 ${m.name} 的 .tpf 文件 / 文件夹拖到这里`; };
     card.querySelector('[data-rm]').onclick = () => {
       if (m.files.length && !confirm(`删除「${m.name}」和它的 ${m.files.length} 个文件？`)) return;
       machines = machines.filter(x => x !== m); save(); render();
