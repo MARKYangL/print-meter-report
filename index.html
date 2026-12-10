@@ -35,6 +35,14 @@
   td input[type=text] { width:100%; min-width:60px; padding:3px 6px; }
   td.fname { font-size:12px; color:var(--muted); max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   tr.off td { opacity:.45; }
+  input.mtr { width:78px; font:inherit; font-size:14px; font-weight:700; text-align:right; padding:3px 6px; border:1px solid transparent; border-radius:6px; background:transparent; font-variant-numeric:tabular-nums; -moz-appearance:textfield; }
+  input.mtr::-webkit-inner-spin-button, input.mtr::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+  input.mtr:hover, input.mtr:focus { border-color:var(--line); background:#fff; }
+  input.mtr.edited { color:#c2410c; background:#fff7ed; }
+  td .orig { font-size:11px; color:var(--muted); font-weight:400; }
+  .drop-row { display:flex; gap:8px; align-items:stretch; margin:8px 14px; }
+  .drop-row .drop, .drop-row .drop.slim { flex:1; margin:0; }
+  .drop-row .hand { font-size:13px; color:var(--muted); background:transparent; border:1px dashed #b8c0cc; white-space:nowrap; }
   .dup { color:#c2410c; font-size:12px; white-space:normal; }
   tr.off td:nth-child(2) { opacity:1; }
   dialog { border:none; border-radius:12px; padding:20px; width:min(560px, 92vw); box-shadow:0 10px 40px rgba(0,0,0,.25); }
@@ -533,14 +541,14 @@ function render() {
       ? `<tr class="off"><td></td><td class="fname" title="${esc(f.name)}">${esc(f.name)}</td><td colspan="5" class="err">读取失败：${esc(f.error)}</td><td><button class="link" data-del="${i}">✕</button></td></tr>`
       : `<tr class="${f.on ? '' : 'off'}" draggable="true" data-row="${i}">
           <td><input type="checkbox" data-on="${i}" ${f.on ? 'checked' : ''}></td>
-          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
+          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:#2563eb">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
           <td><input type="text" data-group="${i}" value="${esc(f.group)}"></td>
           <td><input type="text" data-range="${i}" value="${esc(f.range)}"></td>
           <td><select data-kind="${i}">
               <option value="normal" ${f.kind === 'normal' ? 'selected' : ''}>当天</option>
               <option value="early" ${f.kind === 'early' ? 'selected' : ''}>提前打印</option>
               <option value="bu" ${f.kind === 'bu' ? 'selected' : ''}>补图</option></select></td>
-          <td class="num"><b>${fmt(f.meters)}</b></td>
+          <td class="num"><input type="number" step="0.01" min="0" class="mtr${f.orig != null && f.orig !== f.meters ? ' edited' : ''}" data-m="${i}" value="${fmt(f.meters)}" title="${f.orig != null ? '原来是 ' + fmt(f.orig) + ' 米' : '可以直接改米数'}">${f.orig != null && f.orig !== f.meters ? `<div class="orig">原 ${fmt(f.orig)}</div>` : ''}</td>
           <td class="num">${f.images}</td>
           <td><button class="link" data-del="${i}" title="移除">✕</button></td></tr>`).join('');
     card.dataset.mid = m.id;
@@ -550,9 +558,10 @@ function render() {
         <span class="tot">总计 <b>${fmt(machineTotal(m))}</b> 米</span>
         <button class="link rm" data-rm title="删除这台机器">✕</button>
       </div>
-      ${m.files.length
+      <div class="drop-row">${m.files.length
         ? `<div class="drop slim"><b class="add">+ 继续添加</b>：把文件 / 文件夹拖到这里，或点击选择 · <a href="#" data-dir>选择整个文件夹</a></div>`
         : `<div class="drop"><b>把 ${esc(m.name)} 的 .tpf 文件 / 文件夹拖到这里</b><br>或点击选择文件 · <a href="#" data-dir>选择整个文件夹</a></div>`}
+        <button class="hand" data-hand title="没有排版文件的，比如临时加打的，手动填组别、范围和米数">✎ 手动加一条</button></div>
       ${m.files.length ? `<table><thead><tr><th></th><th>文件名${machines.length > 1 ? ' <span style="font-weight:400">（按住可拖到别的机器）</span>' : ''}</th><th>组别</th><th>范围</th><th>类型</th><th class="num">米数</th><th class="num">图数</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ''}`;
     box.appendChild(card);
 
@@ -592,6 +601,23 @@ function render() {
     card.querySelectorAll('[data-group]').forEach(el => el.oninput = () => { m.files[+el.dataset.group].group = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
     card.querySelectorAll('[data-range]').forEach(el => el.oninput = () => { m.files[+el.dataset.range].range = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
     card.querySelectorAll('[data-kind]').forEach(el => el.onchange = () => { m.files[+el.dataset.kind].kind = el.value; reportEdited = false; dedupe(); render(); markDirty(m); });
+    card.querySelectorAll('[data-m]').forEach(el => {
+      el.oninput = () => {
+        const f = m.files[+el.dataset.m]; if (f.orig == null && !f.handAdded) f.orig = f.meters;
+        f.meters = Math.round((parseFloat(el.value) || 0) * 100) / 100;
+        el.classList.toggle('edited', f.orig != null && f.orig !== f.meters);
+        card.querySelector('.tot b').textContent = fmt(machineTotal(m));
+        reportEdited = false; updateReport(); markDirty(m, 1200);
+      };
+      el.onchange = () => { const f = m.files[+el.dataset.m]; if (f.orig === f.meters && !f.handAdded) delete f.orig; render(); };   // 改完离开时显示「原 xx」
+      el.onfocus = () => el.select();
+    });
+    card.querySelector('[data-hand]').onclick = () => {
+      m.files.push({ name: '手动添加 ' + Date.now(), handAdded: true, group: '', range: '', tags: [], batches: [], meters: 0, images: '', kind: 'normal', on: true, manual: true });
+      reportEdited = false; dedupe(); render(); markDirty(m);
+      const rows = card.isConnected ? null : document.querySelectorAll(`#machines .card[data-mid="${m.id}"] [data-group]`);
+      if (rows && rows.length) rows[rows.length - 1].focus();
+    };
     card.querySelectorAll('[data-del]').forEach(el => el.onclick = () => { m.files.splice(+el.dataset.del, 1); reportEdited = false; dedupe(); render(); markDirty(m); });
   });
   updateReport();
