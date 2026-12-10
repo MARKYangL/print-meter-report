@@ -139,7 +139,7 @@
 </dialog>
 <div id="ftBox" style="display:none;position:fixed;right:16px;bottom:16px;width:min(380px,90vw);background:var(--card,#fff);border:1px solid #d0d5dc;border-radius:10px;padding:12px 40px 12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:50">
   <button id="ftStop" title="取消" style="position:absolute;right:8px;top:8px;padding:2px 8px;font-size:13px">取消</button>
-  <div id="ftBoxText" style="font-size:14px"></div>
+  <div id="ftBoxText" style="font-size:14px;white-space:pre-line;max-height:40vh;overflow:auto"></div>
   <div id="ftBoxStat" style="font-size:20px;font-weight:600;margin-top:6px;display:none"></div>
   <div style="height:6px;background:#e5e8ec;border-radius:3px;margin-top:8px;overflow:hidden"><div id="ftBar" style="height:100%;width:0;background:#2563eb;transition:width .3s"></div></div>
 </div>
@@ -987,6 +987,7 @@ function waitReply(id, ms) {
 function prog(text, frac, stat) {
   const b = $('ftBox'); b.style.display = text ? '' : 'none'; if (!text) return;
   $('ftBoxStat').style.display = stat ? '' : 'none'; $('ftBoxStat').textContent = stat || '';
+  $('ftStop').textContent = FT.jobs && FT.jobs.size ? '取消' : '关闭';
   $('ftBoxText').textContent = text; $('ftBar').style.width = Math.round((frac || 0) * 100) + '%';
 }
 
@@ -994,7 +995,7 @@ function prog(text, frac, stat) {
 FT.jobs = new Set();
 function mkJob(pc) {
   let rej; const j = { pc, done: false, dead: new Promise((_, r) => rej = r), last: Date.now(), onAbort: null,
-    abort(msg) { if (j.done) return; j.done = true; try { j.onAbort && j.onAbort(msg); } catch {} setTimeout(() => { try { pc.close(); } catch {} }, 300); FT.jobs.delete(j); rej(new Error(msg)); },
+    abort(msg) { if (j.done) return; j.done = true; FT.jobs.delete(j); try { j.onAbort && j.onAbort(msg); } catch {} setTimeout(() => { try { pc.close(); } catch {} }, 300); rej(new Error(msg)); },
     finish() { j.done = true; FT.jobs.delete(j); } };
   j.dead.catch(() => {}); FT.jobs.add(j);
   pc.addEventListener('connectionstatechange', () => {
@@ -1030,9 +1031,9 @@ async function sendFiles(peer, files) {
     await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
     await race(j, Promise.race([new Promise(r => ch.onopen = r), sleep(20000).then(() => { throw new Error('两台电脑连不上：要在同一个局域网（同一个路由器）里'); })]));
     j.active = true; j.last = Date.now();
-    let sent = 0, recv = 0, okRes; const t0 = Date.now(), rs = {};
+    let sent = 0, recv = 0, okRes, miss = []; const t0 = Date.now(), rs = {};
     const okP = new Promise(r => okRes = r);
-    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); j.last = Date.now(); if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; okRes(); } else if (c.t === 'cancel') j.abort(c.why && c.why !== '已取消' ? '对方没存成功：' + c.why : '对方取消了'); };
+    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); j.last = Date.now(); if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; miss = c.miss || []; okRes(); } else if (c.t === 'cancel') j.abort(c.why && c.why !== '已取消' ? '对方没存成功：' + c.why : '对方取消了'); };
     ui = setInterval(() => { const d = recv;
       prog(`正在发给「${peer.name}」：${human(d)} / ${human(total)}`, d / total, rate(d, total, rs)); }, 400);
     for (const f of files) {
@@ -1051,12 +1052,13 @@ async function sendFiles(peer, files) {
       }
       ch.send(JSON.stringify({ t: 'end' }));
     }
-    ch.send(JSON.stringify({ t: 'done' }));
+    ch.send(JSON.stringify({ t: 'done', list: files.map(f => [f.path, f.file.size]) }));
     await race(j, Promise.race([okP, new Promise((_, rej) => ch.addEventListener('close', () => rej(new Error('连接断开了'))))]));
     clearInterval(ui); j.finish();
     const used = (Date.now() - t0) / 1000;
-    prog(`已发给「${peer.name}」：${files.length} 个文件，${human(total)}`, 1, `用时 ${dur(used)}，平均 ${human(total / Math.max(0.5, used))}/秒`); setTimeout(() => prog(''), 8000);
-  } catch (e) { clearInterval(ui); j.abort(e.message); prog(e.message === '已取消' ? '已取消发送' : '发送失败：' + e.message, 0); setTimeout(() => prog(''), 12000); }
+    if (miss.length) prog(`⚠ 发给「${peer.name}」的 ${files.length} 个文件里，对方有 ${miss.length} 个没存上：\n` + miss.slice(0, 8).map(x => `· ${x.path.split('/').pop()}：${x.why}`).join('\n') + (miss.length > 8 ? `\n… 等 ${miss.length} 个` : ''), 1 - miss.length / files.length);
+    else { prog(`已发给「${peer.name}」：${files.length} 个文件，对方核对无误，${human(total)}`, 1, `用时 ${dur(used)}，平均 ${human(total / Math.max(0.5, used))}/秒`); setTimeout(() => prog(''), 10000); }
+  } catch (e) { clearInterval(ui); j.abort(e.message); prog(e.message === '已取消' ? '已取消发送' : '⚠ 发送失败：' + e.message, 0); if (e.message === '已取消') setTimeout(() => prog(''), 5000); }
   finally { setTimeout(() => pc.close(), 3000); }
 }
 
@@ -1126,15 +1128,23 @@ async function receive(m, dir) {
   j.onAbort = msg => {
     if (chan && chan.readyState === 'open') try { chan.send(JSON.stringify({ t: 'cancel', why: msg })); } catch {}
     if (cur && cur.w) cur.w.abort().catch(() => {});
-    prog((msg === '已取消' ? '已取消接收' : '接收中断：' + msg) + (count ? `（已收完 ${count} 个文件）` : ''), 0); setTimeout(() => prog(''), 12000);
+    prog((msg === '已取消' ? '已取消接收' : '⚠ 接收中断：' + msg) + `（已收完 ${count} / ${m.count} 个文件）`, 0);   // 不自动关，免得没看到
   };
   let chain = Promise.resolve();
+  const fails = [], saved = new Map(), used = new Set();   // saved: 原路径 → 实际存的路径
+  // Windows 不允许的字符换成 _；名字只差大小写的（Windows 当成同一个文件）自动改名，免得互相覆盖
+  const clean = p => p.replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '_') || '_';
   const open = async path => {
-    const parts = path.split('/').filter(p => p && p !== '..' && p !== '.');
+    let parts = path.split('/').filter(p => p && p !== '..' && p !== '.').map(clean);
+    let key = parts.join('/').toLowerCase();
+    if (used.has(key)) { const n = parts[parts.length - 1], dot = n.lastIndexOf('.'); let k = 2;
+      do { parts[parts.length - 1] = dot > 0 ? `${n.slice(0, dot)} (${k})${n.slice(dot)}` : `${n} (${k})`; key = parts.join('/').toLowerCase(); k++; } while (used.has(key)); }
+    used.add(key); saved.set(path, parts);
     if (!dir) return { name: parts.join('_'), chunks: [] };
     let d = dir; for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
     return { w: await (await d.getFileHandle(parts[parts.length - 1], { create: true })).createWritable(), buf: [], n: 0 };
   };
+  const failFile = (path, e) => { if (e && e.name === 'NotFoundError') throw e; fails.push({ path, why: fsErr(e) }); return { skip: true }; };
   pc.ondatachannel = ({ channel: ch }) => {
     ch.binaryType = 'arraybuffer'; chan = ch;
     ch.onmessage = e => { const data = e.data; j.last = Date.now(); chain = chain.then(async () => {
@@ -1142,19 +1152,33 @@ async function receive(m, dir) {
       if (typeof data === 'string') {
         const c = JSON.parse(data);
         if (c.t === 'cancel') return j.abort('对方取消了');
-        if (c.t === 'file') { if (!t0) t0 = Date.now(); cur = await open(c.path); }
+        if (c.t === 'file') { if (!t0) t0 = Date.now(); try { cur = await open(c.path); } catch (e) { cur = failFile(c.path, e); } cur.path = c.path; }
         else if (c.t === 'end') {
-          if (cur.w) { if (cur.buf.length) await cur.w.write(new Blob(cur.buf)); await cur.w.close(); }
-          else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(cur.chunks)); a.download = cur.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-          cur = null; count++;
+          if (cur.skip) { /* 这个文件存不上，跳过 */ }
+          else if (cur.w) { try { if (cur.buf.length) await cur.w.write(new Blob(cur.buf)); await cur.w.close(); count++; } catch (e) { cur.w.abort().catch(() => {}); failFile(cur.path, e); } }
+          else { count++; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(cur.chunks)); a.download = cur.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+          cur = null;
         } else if (c.t === 'done') {
-          ch.send(JSON.stringify({ t: 'ok' })); j.finish();
-          const used = (Date.now() - t0) / 1000;
-          prog(`收到「${m.fromName}」的 ${count} 个文件，${human(got)}${dir ? '，已存到「' + dir.name + '」' : ''}`, 1, `用时 ${dur(used)}，平均 ${human(got / Math.max(0.5, used))}/秒`);
-          setTimeout(() => { prog(''); pc.close(); }, 10000);
+          // 逐个核对：发送方给的清单里每个文件都在、大小对得上才算收到
+          const list = c.list || [], miss = [...fails];
+          if (dir) for (const [path, size] of list) {
+            if (fails.some(x => x.path === path)) continue;
+            const parts = saved.get(path);
+            try { if (!parts) throw 0; let d = dir; for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
+              const f = await (await d.getFileHandle(parts[parts.length - 1])).getFile(); if (f.size !== size) miss.push({ path, why: `大小不对（${human(f.size)} / ${human(size)}）` }); }
+            catch { miss.push({ path, why: parts ? '存完后找不到这个文件' : '没收到这个文件' }); }
+          }
+          const n = list.length || m.count, okN = n - miss.length;
+          ch.send(JSON.stringify({ t: 'ok', miss })); j.finish();
+          const secs = (Date.now() - t0) / 1000;
+          const renamed = [...saved].filter(([p, parts]) => parts.join('/') !== p.split('/').filter(x => x && x !== '..' && x !== '.').join('/')).length;
+          if (miss.length) prog(`⚠ 收到「${m.fromName}」的 ${okN} / ${n} 个文件，有 ${miss.length} 个没存上：\n` + miss.slice(0, 8).map(x => `· ${x.path.split('/').pop()}：${x.why}`).join('\n') + (miss.length > 8 ? `\n… 等 ${miss.length} 个` : ''), okN / n);
+          else prog(`收到「${m.fromName}」的 ${n} 个文件，全部核对无误，${human(got)}${dir ? '，已存到「' + dir.name + '」' : ''}${renamed ? `（${renamed} 个文件名有冲突或 Windows 不允许的字符，已自动改名）` : ''}`, 1, `用时 ${dur(secs)}，平均 ${human(got / Math.max(0.5, secs))}/秒`);
+          setTimeout(() => { pc.close(); if (!miss.length && !renamed) prog(''); }, 15000);
         }
       } else {
-        if (cur.w) { cur.buf.push(data); cur.n += data.byteLength; if (cur.n >= 8 << 20) { const blob = new Blob(cur.buf); cur.buf = []; cur.n = 0; await cur.w.write(blob); } }   // 攒 8MB 写一次盘
+        if (cur.skip) { /* 跳过 */ }
+        else if (cur.w) { cur.buf.push(data); cur.n += data.byteLength; if (cur.n >= 8 << 20) { const blob = new Blob(cur.buf); cur.buf = []; cur.n = 0; await cur.w.write(blob); } }   // 攒 8MB 写一次盘
         else cur.chunks.push(data);
         got += data.byteLength;
         if (Date.now() - lastUi > 300 || got === m.total) lastUi = Date.now(), ch.send(JSON.stringify({ t: 'got', n: got })), prog(`正在收「${m.fromName}」的文件：${human(got)} / ${human(m.total)}`, got / m.total, rate(got, m.total, rs));
