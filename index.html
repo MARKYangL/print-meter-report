@@ -271,7 +271,7 @@ function batchNo(folder) {
 function parseName(file) {
   let s = file.replace(/\.tpf$/i, '').trim();
   const tags = [];
-  for (const t of ['提前打印', '故障', '补图', '重打', '加急']) {
+  for (const t of ['提前打印', '故障', '补图', '重打', '换纸', '加急']) {
     if (s.includes(t)) { tags.push(t); if (t !== '补图') s = s.split(t).join(' '); }
   }
   let dateTag = '';
@@ -367,9 +367,11 @@ function dedupe() {
   machines.forEach(m => m.files.forEach(f => { if (!f.error) { f.dupOf = ''; f.partial = ''; all.push({ f, m }); } }));
   const eligible = all.filter(({ f }) => f.kind !== 'bu' && f.batches && f.batches.some(b => b.no));
   for (const { f } of all) if (!f.manual && !(f.kind !== 'bu' && f.batches && f.batches.some(b => b.no))) f.on = true;
+  // 同一批图出现在几个文件里时，算「重打 / 换纸之前」的原文件：
+  // 文件名带 故障/重打/换纸 的排后面；其次图多、长的优先（重打只是原文件的一部分）；最后才看时间早晚
+  const isRe = f => ['故障', '重打', '换纸'].some(t => f.tags.includes(t));
   eligible.sort((a, b) =>
-    (a.f.tags.includes('故障') - b.f.tags.includes('故障')) ||
-    ((a.f.mtime || 0) - (b.f.mtime || 0)) || (b.f.meters - a.f.meters));
+    (isRe(a.f) - isRe(b.f)) || (b.f.images - a.f.images) || (b.f.meters - a.f.meters) || ((a.f.mtime || 0) - (b.f.mtime || 0)));
   const kept = new Map();   // 批次 → { count, by: 文件名 }
   for (const { f } of eligible) {
     const bs = f.batches.filter(b => b.no);
@@ -549,7 +551,7 @@ function render() {
       ? `<tr class="off"><td></td><td class="fname" title="${esc(f.name)}">${esc(f.name)}</td><td colspan="5" class="err">读取失败：${esc(f.error)}</td><td><button class="link" data-del="${i}">✕</button></td></tr>`
       : `<tr class="${f.on ? '' : 'off'}" draggable="true" data-row="${i}">
           <td><input type="checkbox" data-on="${i}" ${f.on ? 'checked' : ''}></td>
-          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:#2563eb">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.mismatch ? `<div style="font-size:12px;color:#c2410c;white-space:normal">⚠ 文件名写的是「${esc(f.nameGroup)} ${esc(f.nameRange)}」，文件里实际是「${esc(f.group)} ${esc(f.range)}」，已按文件里的算 · <a href="#" data-usename="${i}">用文件名的</a></div>` : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
+          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:#2563eb">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.mismatch && !f.dupOf ? `<div style="font-size:12px;color:#c2410c;white-space:normal">⚠ 文件名写的是「${esc(f.nameGroup)} ${esc(f.nameRange)}」，文件里实际是「${esc(f.group)} ${esc(f.range)}」，已按文件里的算 · <a href="#" data-usename="${i}">用文件名的</a></div>` : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
           <td><input type="text" data-group="${i}" value="${esc(f.group)}"></td>
           <td><input type="text" data-range="${i}" value="${esc(f.range)}"></td>
           <td><select data-kind="${i}">
