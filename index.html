@@ -244,16 +244,20 @@ const normGroup = g => String(g || '').replace(/\s/g, '').replace(/10|[1-9]/g, d
 const groupSet = g => (normGroup(g).match(/[一二三四五六七八九十百大小红橙黄绿青蓝紫白黑粉金银]{1,3}组|[甲乙丙丁戊己庚辛壬癸]/g) || [normGroup(g)]).sort().join('、');
 const normRange = r => String(r || '').replace(/\s/g, '').replace(/[,，、]/g, '，').replace(/[~—–－]/g, '-');
 // 从订单文件夹名认组别和批次范围："GOFO-59，九组多件…" → 九组 / 59；"CBS-丁-1，…" → 丁 / 1
+function batchGroup(folder) {
+  const f = String(folder);
+  const m = f.match(/[，,]\s*([一二三四五六七八九十百大小红橙黄绿青蓝紫白黑粉金银]{1,3}组)/) || f.match(/-([甲乙丙丁戊己庚辛壬癸])-\d/) || f.match(/([一二三四五六七八九十大小红黄绿蓝白黑]{1,3}组)/);
+  return m ? m[1] : '';
+}
 function contentInfo(batches) {
   // 每个批次认出组别和编号；一个文件里可能混着几组（比如九组-十组），每组单独算范围
   const byG = new Map(); let untagged = [];
   for (const b of batches) {
     const no = parseInt(b.no, 10); if (isNaN(no)) continue;
-    const f = String(b.folder);
-    const m = f.match(/[，,]\s*([一二三四五六七八九十百大小红橙黄绿青蓝紫白黑粉金银]{1,3}组)/) || f.match(/-([甲乙丙丁戊己庚辛壬癸])-\d/) || f.match(/([一二三四五六七八九十大小红黄绿蓝白黑]{1,3}组)/);
-    if (!m) { untagged.push(no); continue; }
-    if (!byG.has(m[1])) byG.set(m[1], { count: 0, nos: new Set() });
-    const g = byG.get(m[1]); g.count += b.count; g.nos.add(no);
+    const gname = batchGroup(b.folder);
+    if (!gname) { untagged.push(no); continue; }
+    if (!byG.has(gname)) byG.set(gname, { count: 0, nos: new Set() });
+    const g = byG.get(gname); g.count += b.count; g.nos.add(no);
   }
   const segsOf = nosSet => {
     const nos = [...nosSet].sort((a, b) => a - b);
@@ -428,14 +432,16 @@ function mergeItems(items) {
     const k = x.g + '\u0000' + x.nd;
     if (!groups.has(k)) { const o = { ...x, segs: [], nos: [], parts: [] }; groups.set(k, o); out.push(o); }
     const o = groups.get(k);
-    o.segs.push(...segs); o.nos.push(...(x.nos || [])); o.parts.push(x);
+    o.segs.push(...segs); o.nos.push(...(x.nos || [])); o.gn = (o.gn || []).concat(x.gn || []); o.parts.push(x);
   }
   for (const o of groups.values()) {
     if (o.parts.length < 2) { Object.assign(o, o.parts[0]); continue; }
     // 这一组的编号间隔：红组 1,3,5… 隔 2；九组 59,69… 隔 10；看不出来就按 1
-    const ns = [...new Set(o.nos)].sort((a, b) => a - b);
-    let step = 0; for (let i = 1; i < ns.length; i++) { const d = ns[i] - ns[i - 1]; if (d > 0 && (!step || d < step)) step = d; }
-    step = step || 1;
+    // 几组拼着打的（九组-十组）：每组各自算间隔（九组 69,79… 隔 10），不能把 69、70 当成隔 1
+    const minStep = arr => { const ns = [...new Set(arr)].sort((a, b) => a - b); let st = 0; for (let i = 1; i < ns.length; i++) { const d = ns[i] - ns[i - 1]; if (d > 0 && (!st || d < st)) st = d; } return st; };
+    const byG = new Map(); for (const [g, n] of o.gn || []) { if (!byG.has(g)) byG.set(g, []); byG.get(g).push(n); }
+    let step = byG.size > 1 ? Math.min(...[...byG.values()].map(minStep).filter(Boolean)) : minStep(o.nos);
+    if (!isFinite(step) || !step) step = minStep(o.nos) || 1;
     const segs = o.segs.sort((a, b) => a[0] - b[0]), joined = [];
     for (const s of segs) { const last = joined[joined.length - 1]; if (last && s[0] <= last[1] + step) last[1] = Math.max(last[1], s[1]); else joined.push([...s]); }
     o.meters = o.parts.reduce((t, p) => t + p.meters, 0);
@@ -465,7 +471,8 @@ function reportData() {
   const label = f => `${f.group}${f.range ? ' ' + f.range : ''}${f.tags.includes('故障') ? '（故障）' : ''}`;
   const list = machines.filter(m => m.files.some(f => f.on && !f.error)).map(m => {
     const on = m.files.filter(f => f.on && !f.error);
-    const items = k => mergeItems(on.filter(f => f.kind === k).map(f => ({ label: label(f), meters: f.meters, nd: f.dateTag || '', g: f.group, r: f.range, fault: f.tags.includes('故障'), nos: (f.batches || []).map(b => parseInt(b.no, 10)).filter(n => !isNaN(n)) })));
+    const items = k => mergeItems(on.filter(f => f.kind === k).map(f => ({ label: label(f), meters: f.meters, nd: f.dateTag || '', g: f.group, r: f.range, fault: f.tags.includes('故障'), nos: (f.batches || []).map(b => parseInt(b.no, 10)).filter(n => !isNaN(n)),
+      gn: (f.batches || []).map(b => [batchGroup(b.folder), parseInt(b.no, 10)]).filter(x => !isNaN(x[1])) })));
     return { name: m.name, total: machineTotal(m), normal: items('normal'), early: items('early'),
              bu: on.filter(f => f.kind === 'bu').reduce((s, f) => s + f.meters, 0) };
   });
