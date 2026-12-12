@@ -229,11 +229,19 @@ function parseTpf(buf, name) {
     info.group = fromContent.group || info.group;
     info.range = fromContent.range;
     info.auto = true;
+  } else if (okName && !info.tags.includes('补图') && fromContent && fromContent.group
+             && (normGroup(info.group) !== normGroup(fromContent.group) || normRange(info.range) !== normRange(fromContent.range))) {
+    // 文件名写错了（比如九组的写成八组、范围写错）：以文件里的订单为准，并提示
+    info.nameGroup = info.group; info.nameRange = info.range;
+    info.group = fromContent.group; info.range = fromContent.range;
+    info.mismatch = true;
   }
   return { name, ...info, pageW, meters: Math.round(pageH / 1e5) / 100, images: recs.length, batches,
            contentEnd: recs.length ? Math.max(...recs.map(r => r.y2)) / UNIT : 0 };
 }
 
+const normGroup = g => String(g || '').replace(/\s/g, '').replace(/10|[1-9]/g, d => '零一二三四五六七八九十'[+d] || d);
+const normRange = r => String(r || '').replace(/\s/g, '').replace(/[,，、]/g, '，').replace(/[~—–－]/g, '-');
 // 从订单文件夹名认组别和批次范围："GOFO-59，九组多件…" → 九组 / 59；"CBS-丁-1，…" → 丁 / 1
 function contentInfo(batches) {
   const nos = [...new Set(batches.map(b => parseInt(b.no, 10)).filter(n => !isNaN(n)))].sort((a, b) => a - b);
@@ -541,7 +549,7 @@ function render() {
       ? `<tr class="off"><td></td><td class="fname" title="${esc(f.name)}">${esc(f.name)}</td><td colspan="5" class="err">读取失败：${esc(f.error)}</td><td><button class="link" data-del="${i}">✕</button></td></tr>`
       : `<tr class="${f.on ? '' : 'off'}" draggable="true" data-row="${i}">
           <td><input type="checkbox" data-on="${i}" ${f.on ? 'checked' : ''}></td>
-          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:#2563eb">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
+          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:#2563eb">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.mismatch ? `<div style="font-size:12px;color:#c2410c;white-space:normal">⚠ 文件名写的是「${esc(f.nameGroup)} ${esc(f.nameRange)}」，文件里实际是「${esc(f.group)} ${esc(f.range)}」，已按文件里的算 · <a href="#" data-usename="${i}">用文件名的</a></div>` : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
           <td><input type="text" data-group="${i}" value="${esc(f.group)}"></td>
           <td><input type="text" data-range="${i}" value="${esc(f.range)}"></td>
           <td><select data-kind="${i}">
@@ -618,6 +626,9 @@ function render() {
       const rows = card.isConnected ? null : document.querySelectorAll(`#machines .card[data-mid="${m.id}"] [data-group]`);
       if (rows && rows.length) rows[rows.length - 1].focus();
     };
+    card.querySelectorAll('[data-usename]').forEach(el => el.onclick = e => { e.preventDefault(); e.stopPropagation();
+      const f = m.files[+el.dataset.usename]; f.group = f.nameGroup; f.range = f.nameRange; f.mismatch = false;
+      reportEdited = false; dedupe(); render(); markDirty(m); });
     card.querySelectorAll('[data-del]').forEach(el => el.onclick = () => { m.files.splice(+el.dataset.del, 1); reportEdited = false; dedupe(); render(); markDirty(m); });
   });
   updateReport();
