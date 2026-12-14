@@ -125,7 +125,10 @@
   <div style="margin:12px 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center"><b>发给</b><button id="ftRefresh" style="padding:3px 10px;font-size:13px">刷新</button></div>
   <div id="ftPeers"></div>
   <div style="margin:12px 0 6px;font-size:14px"><b>要发的文件</b></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="ftAddDir">+ 添加文件夹</button><button id="ftAddFiles">+ 添加文件</button><button id="ftClear">清空</button></div>
+  <div id="ftDrop" style="border:2px dashed #c4cad3;border-radius:10px;padding:14px;text-align:center;font-size:14px;color:var(--muted)">
+    把<b style="color:var(--text)">文件、文件夹或压缩包</b>拖到这里<br>
+    <span style="display:inline-flex;gap:8px;margin-top:8px"><button id="ftAddDir">+ 选文件夹</button><button id="ftAddFiles">+ 选文件 / 压缩包</button><button id="ftClear">清空</button></span>
+  </div>
   <div id="ftList" style="font-size:13px;color:var(--muted);margin-top:8px"></div>
   <input id="ftDirIn" type="file" webkitdirectory hidden><input id="ftFileIn" type="file" multiple hidden>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button id="ftClose">关闭</button><button id="ftGo" class="primary">发送</button></div>
@@ -1259,8 +1262,14 @@ $('ftBtn').onclick = async () => {
 };
 $('ftName').onchange = e => { FT.name = e.target.value.trim() || FT.name; try { localStorage.setItem('mishu-dev-name', FT.name); } catch {} announce(); };
 $('ftRefresh').onclick = async () => { $('ftPeers').innerHTML = '<div style="color:var(--muted);font-size:13px">正在找…</div>'; await loadPeers(); ftRender(); };
-const addPicked = list => { for (const f of list) { const path = f.webkitRelativePath || f.name; if (!FT.files.some(x => x.path === path)) FT.files.push({ path, file: f }); } ftRender(); };
+const addPicked = list => { for (const f of list) { const path = f.webkitRelativePath || f.fullPath || f.name; if (!FT.files.some(x => x.path === path)) FT.files.push({ path, file: f }); } ftRender(); };
 $('ftAddDir').onclick = () => $('ftDirIn').click();
+// 直接把文件 / 文件夹 / 压缩包拖进「传文件」窗口
+{ const dlg = $('ftDlg'), dz = $('ftDrop');
+  dlg.addEventListener('dragover', e => { if (DRAG) return; e.preventDefault(); dz.style.borderColor = '#2563eb'; dz.style.background = '#eef4ff'; });
+  dlg.addEventListener('dragleave', e => { if (!dlg.contains(e.relatedTarget)) { dz.style.borderColor = ''; dz.style.background = ''; } });
+  dlg.addEventListener('drop', async e => { if (DRAG) return; e.preventDefault(); dz.style.borderColor = ''; dz.style.background = ''; addPicked(await droppedFiles(e)); });
+}
 $('ftAddFiles').onclick = () => $('ftFileIn').click();
 $('ftDirIn').onchange = e => { addPicked([...e.target.files]); e.target.value = ''; };
 $('ftFileIn').onchange = e => { addPicked([...e.target.files]); e.target.value = ''; };
