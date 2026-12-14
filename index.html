@@ -120,7 +120,7 @@
 </dialog>
 <dialog id="ftDlg">
   <b style="font-size:17px">传文件给同组的电脑</b>
-  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">两台电脑在同一个局域网里直接传，不经过网上，不限大小。对方电脑要开着这个网页。</p>
+  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">两台电脑在同一个局域网里直接传，不经过网上，不限大小。对方电脑开着这个网页就行，最小化、放在后台都可以（在后台时可能要等几十秒才开始）。</p>
   <label style="font-size:14px">这台电脑叫 <input id="ftName" type="text" style="width:140px"></label>
   <div style="margin:12px 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center"><b>发给</b><button id="ftRefresh" style="padding:3px 10px;font-size:13px">刷新</button></div>
   <div id="ftPeers"></div>
@@ -873,7 +873,7 @@ async function startSync() {
   SY.poll = setInterval(() => { if (!document.hidden) pull(); }, 20000);
   ftStart();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.cfg) pull(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.cfg) { pull(); if (SY.key) checkInbox(); } if (!document.hidden) { clearInterval(FT.blink); document.title = FT.title || document.title; } });
 function openSync(pre) {
   const c = pre || SY.cfg || {};
   $('syncRepo').value = c.repo || 'MARKYangL/print-meter-data';
@@ -1007,7 +1007,8 @@ async function checkInbox() {
 function ftStart() {
   ftStop(); if (!SY.key) return;
   announce(); FT.presT = setInterval(announce, 4 * 60e3);
-  checkInbox(); FT.timer = setInterval(() => { if (!document.hidden || FT.pending.size) checkInbox(); }, 6000);
+  // 网页在后台、最小化也一直检查（没有新消息时 GitHub 回 304，不占次数）
+  checkInbox(); FT.timer = setInterval(checkInbox, 6000);
 }
 function ftStop() { clearInterval(FT.timer); clearInterval(FT.presT); }
 
@@ -1123,6 +1124,11 @@ async function onOffer(m) {
     if (ok) { prog(`自动接收「${m.fromName}」的 ${m.count} 个文件（${human(m.total)}），存到「${FT.dir.name}」`, 0); receive(m, FT.dir); return; }
   }
   FT.inOffer = m.id;
+  if (document.hidden) {   // 网页在后台：弹系统通知、标签页标题闪烁，提醒去点接受
+    try { if (window.Notification && Notification.permission === 'granted') { const n = new Notification('打印米数：有人发文件给你', { body: `「${m.fromName}」想发给你 ${m.count} 个文件（${human(m.total)}），点这里去接受`, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } } catch {}
+    FT.title = FT.title || document.title; clearInterval(FT.blink); let on = false;
+    FT.blink = setInterval(() => { on = !on; document.title = on ? '📥 有文件要接收' : FT.title; }, 1000);
+  }
   $('ftAutoText').textContent = `以后「${m.fromName}」发来的直接接收，不用再点`;
   $('ftAuto').checked = true; $('ftAuto').parentElement.style.display = window.showDirectoryPicker ? '' : 'none';
   $('ftInText').textContent = `「${m.fromName}」想发给你 ${m.count} 个文件，共 ${human(m.total)}`;
@@ -1138,6 +1144,7 @@ async function onOffer(m) {
   showMsg(); dlg.showModal();
   $('ftNo').onclick = () => { FT.inOffer = null; dlg.close(); send(m.from, { type: 'reject', id: m.id, t: Date.now() }); };
   $('ftYes').onclick = async () => {
+    askNotify();
     let dir = null;
     if (window.showDirectoryPicker) {
       dir = FT.dir;
@@ -1242,7 +1249,9 @@ function ftRender() {
   $('ftGo').disabled = !FT.files.length;
   document.querySelectorAll('.ftAutoP').forEach(c => c.onchange = () => { if (c.checked) FT.auto.add(c.dataset.id); else FT.auto.delete(c.dataset.id); saveAuto(); });
 }
+const askNotify = () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch {} };
 $('ftBtn').onclick = async () => {
+  askNotify();
   if (!SY.key) { alert('先点「☁ 同步设置」填好组密码，同组的电脑才能互相传文件。'); return; }
   $('ftName').value = FT.name; ftRender(); $('ftDlg').showModal();
   $('ftPeers').innerHTML = '<div style="color:var(--muted);font-size:13px">正在找同组的电脑…</div>';
