@@ -118,7 +118,7 @@
   <p style="color:var(--muted);font-size:13px;margin:6px 0 12px;line-height:1.6">选好放每天日期文件夹的那个文件夹（比如「打印文件」，里面有 12.14、12.15…），网页会自动读<b>今天日期</b>那个文件夹里的 .tpf，每 30 秒看一次有没有新文件。每台电脑设置一次就行。</p>
   <label style="font-size:14px">这台电脑是 <select id="autoMachine" style="font-size:14px"></select></label>
   <div style="margin-top:12px;font-size:14px">打印文件夹：<b id="autoDirName">还没选</b> <button id="autoPick" style="margin-left:6px">选择文件夹</button></div>
-  <div id="autoMsg" style="font-size:13px;margin-top:10px;line-height:1.6;color:var(--muted)"></div>
+  <div id="autoMsg" style="font-size:13px;margin-top:10px;line-height:1.6;color:var(--muted);white-space:pre-line"></div>
   <div style="display:flex;justify-content:space-between;margin-top:14px">
     <button id="autoOff">关闭自动读取</button>
     <span style="display:flex;gap:8px"><button id="autoClose">取消</button><button id="autoSave" class="primary">开始自动读取</button></span>
@@ -1441,7 +1441,8 @@ async function walkTpf(h, path, out) {
 }
 function autoState(t, warn) { const b = $('autoBtn'); b.textContent = t; b.style.color = warn ? '#c2410c' : ''; b.style.borderColor = warn ? '#fdba74' : ''; }
 async function autoScan() {
-  if (!AU.on || !AU.dir || AU.busy) return;
+  if (!AU.on || !AU.dir) return;
+  if (AU.busy) { AU.again = true; return; }   // 正在读，读完马上再来一次（比如刚改了设置）
   const md = $('date').value.trim();
   if (md !== todayMD()) return;   // 在看以前的记录时不动
   const m = machines.find(x => x.name === AU.machine);
@@ -1449,27 +1450,38 @@ async function autoScan() {
   let perm = 'granted'; try { perm = await AU.dir.queryPermission({ mode: 'read' }); } catch {}
   if (perm !== 'granted') { autoState('📂 点这里继续自动读取', true); return; }
   AU.busy = true;
+  if (AU.statsDay !== md) { AU.stats = null; AU.statsDay = md; }
   try {
     if (SY.loading) await SY.loading;   // 等同步的数据先到，免得重复读
     const folders = await autoFolders(md);
     if (!folders.length) { autoState(`📂 自动读取：还没有 ${md} 文件夹`); AU.last = `在「${AU.dir.name}」里还没找到 ${md} 的文件夹`; return; }
     const list = []; for (const f of folders) await walkTpf(f.h, f.path, list);
-    const fresh = [];
+    const fresh = [], here = [], other = new Map(), skipped = [];
     for (const it of list) {
       const file = await it.h.getFile();
       const key = file.size + ':' + file.lastModified;
       if (AU.seen.get(it.path) === key) continue;
       if (Date.now() - file.lastModified < 5000) continue;   // 排版软件可能还在保存，下次再读
+      const owner = machines.find(mm => mm.files.some(x => x.name === file.name && x.mtime === file.lastModified && !x.error));
+      if (owner) { (owner === m ? here : (other.get(owner.name) || other.set(owner.name, []).get(owner.name))).push(file.name); AU.seen.set(it.path, key); continue; }   // 已经有了（同步过来的、或被拖到别的机器）
+      if (autoSkip().has(`${md}|${file.name}|${file.lastModified}`)) { skipped.push(file.name); AU.seen.set(it.path, key); continue; }   // 你手动删掉的，不再读回来
       AU.seen.set(it.path, key);
-      if (machines.some(mm => mm.files.some(x => x.name === file.name && x.mtime === file.lastModified && !x.error))) continue;   // 已经有了（同步过来的、或被拖到别的机器）
-      if (autoSkip().has(`${md}|${file.name}|${file.lastModified}`)) continue;   // 你手动删掉的，不再读回来
       file.fullPath = it.path; fresh.push(file);
     }
     if (fresh.length) await addFiles(m, fresh);
-    AU.last = `正在读「${AU.dir.name}」里的 ${folders.map(f => f.path).join('、')}，共 ${list.length} 个 .tpf` + (fresh.length ? `，刚加了 ${fresh.length} 个` : '');
+    // 记下每个文件的情况，打开设置时给你看
+    AU.stats = AU.stats || { here: new Set(), other: new Map(), skipped: new Set() };
+    fresh.concat(here.map(n => ({ name: n }))).forEach(f => AU.stats.here.add(f.name));
+    for (const [k, v] of other) { if (!AU.stats.other.has(k)) AU.stats.other.set(k, new Set()); v.forEach(n => AU.stats.other.get(k).add(n)); }
+    skipped.forEach(n => AU.stats.skipped.add(n));
+    const st = AU.stats, lines = [`已找到「${AU.dir.name}」里的 ${folders.map(f => f.path).join('、')}，共 ${list.length} 个 .tpf（${new Date().toTimeString().slice(0, 5)} 检查过，之后每 30 秒自动检查）`];
+    if (st.here.size) lines.push(`✓ ${st.here.size} 个在「${AU.machine}」里`);
+    for (const [k, v] of st.other) lines.push(`· ${v.size} 个已经在「${k}」里，没有重复加到「${AU.machine}」：${[...v].slice(0, 5).join('、')}${v.size > 5 ? ' 等' : ''}。如果这台电脑其实是「${k}」，把上面的「这台电脑是」改过来`);
+    if (st.skipped.size) lines.push(`· ${st.skipped.size} 个是你手动删掉的，不再加回来`);
+    AU.last = lines.join('\n');
     autoState(`📂 自动读取中 · ${list.length}`);
   } catch (e) { autoState('📂 自动读取出错', true); AU.last = '读取出错：' + fsErr(e); if (e && e.name === 'NotFoundError') { AU.dir = null; } }
-  finally { AU.busy = false; }
+  finally { AU.busy = false; if (AU.again) { AU.again = false; setTimeout(autoScan, 0); } }
 }
 function autoStart() { clearInterval(AU.timer); if (AU.on && AU.dir) { autoScan(); AU.timer = setInterval(autoScan, 30000); } else autoState('📂 自动读取'); }
 idb('readonly', st => st.get('autodir')).then(d => { if (d) { AU.dir = d; autoStart(); } }).catch(() => {});
@@ -1492,7 +1504,7 @@ $('autoPick').onclick = async () => {
 };
 $('autoSave').onclick = async () => {
   const d = AU.pick || AU.dir; if (!d) { $('autoMsg').textContent = '先选打印文件夹'; return; }
-  AU.dir = d; AU.pick = null; AU.machine = $('autoMachine').value; AU.on = true; AU.seen.clear();
+  AU.dir = d; AU.pick = null; AU.machine = $('autoMachine').value; AU.on = true; AU.seen.clear(); AU.stats = null;
   try { localStorage.setItem('mishu-auto', JSON.stringify({ machine: AU.machine, on: true })); } catch {}
   idb('readwrite', st => st.put(d, 'autodir')).catch(() => {});
   $('autoDlg').close(); autoStart();
