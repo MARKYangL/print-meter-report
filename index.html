@@ -233,7 +233,7 @@ function parseTpf(buf, name) {
     info.range = fromContent.range;
     info.auto = true;
   } else if (okName && !info.tags.includes('补图') && fromContent && fromContent.group
-             && (groupSet(info.group) !== groupSet(fromContent.group) || normRange(info.range) !== normRange(fromContent.range))) {
+             && (!groupTokens(fromContent.group).every(t => groupTokens(info.group).includes(t)) || normRange(info.range) !== normRange(fromContent.range))) {
     // 文件名写错了（比如九组的写成八组、范围写错）：以文件里的订单为准，并提示
     info.nameGroup = info.group; info.nameRange = info.range;
     info.group = fromContent.group; info.range = fromContent.range;
@@ -244,6 +244,19 @@ function parseTpf(buf, name) {
 }
 
 const normGroup = g => String(g || '').replace(/\s/g, '').replace(/10|[1-9]/g, d => '零一二三四五六七八九十'[+d] || d);
+// 组名排序：一组、二组…十组、十一组… 按数字；颜色、大小组排在后面；甲乙丙丁按顺序
+const CN = '零一二三四五六七八九十';
+function groupRank(t) {
+  const m = t.match(/^([一二三四五六七八九十]{1,3})组$/);
+  if (m) { const c = m[1]; let v = 0;
+    if (c === '十') v = 10; else if (c[0] === '十') v = 10 + CN.indexOf(c[1]); else if (c[1] === '十') v = CN.indexOf(c[0]) * 10 + (c[2] ? CN.indexOf(c[2]) : 0); else v = CN.indexOf(c);
+    return v; }
+  const k = '甲乙丙丁戊己庚辛壬癸'.indexOf(t); if (k >= 0) return 100 + k;
+  return 200;
+}
+const groupTokens = g => normGroup(g).match(/[一二三四五六七八九十百大小红橙黄绿青蓝紫白黑粉金银]{1,3}组|[甲乙丙丁戊己庚辛壬癸]/g) || [];
+// 九组十组 / 十组-九组 / 9组10组 都统一写成「九组-十组」
+const canonGroup = g => { const t = [...new Set(groupTokens(g))]; return t.length > 1 ? t.sort((a, b) => groupRank(a) - groupRank(b) || a.localeCompare(b)).join('-') : String(g || '').trim(); };
 const groupSet = g => (normGroup(g).match(/[一二三四五六七八九十百大小红橙黄绿青蓝紫白黑粉金银]{1,3}组|[甲乙丙丁戊己庚辛壬癸]/g) || [normGroup(g)]).sort().join('、');
 const normRange = r => String(r || '').replace(/\s/g, '').replace(/[,，、]/g, '，').replace(/[~—–－]/g, '-');
 // 从订单文件夹名认组别和批次范围："GOFO-59，九组多件…" → 九组 / 59；"CBS-丁-1，…" → 丁 / 1
@@ -279,7 +292,7 @@ function contentInfo(batches) {
   const top = main.sort((a, b) => b.count - a.count)[0];
   untagged.forEach(n => top.nos.add(n));   // 认不出组别的批次算到图最多的那组
   if (main.length === 1) return { group: top.name, range: txt(segsOf(top.nos)), groups: [top.name] };
-  main.sort((a, b) => Math.min(...a.nos) - Math.min(...b.nos));
+  main.sort((a, b) => groupRank(a.name) - groupRank(b.name) || Math.min(...a.nos) - Math.min(...b.nos));
   const per = main.map(g => ({ name: g.name, segs: segsOf(g.nos) }));
   const all = main.flatMap(g => [...g.nos]);
   const range = per.every(p => p.segs.length === 1) ? `${Math.min(...all)}-${Math.max(...all)}` : per.map(p => p.name + ' ' + txt(p.segs)).join('，');
@@ -302,9 +315,10 @@ function parseName(file) {
   let dateTag = '';
   s = s.replace(/(^|[^\d.])(\d{1,2})\.(\d{1,2})(?![\d.])/, (all, pre, m, d) => { if (+m >= 1 && +m <= 12 && +d >= 1 && +d <= 31) { dateTag = `${+m}.${+d}`; return pre + ' '; } return all; });
   s = s.replace(/^\d+\s+/, '').replace(/\s+/g, ' ').trim();
+  s = s.replace(/混合|拼/g, ' ').replace(/\s+/g, ' ').trim();   // 「九组十组混合 50-99」
   let group = s, range = '';
   const m = s.match(/^([^\d\s]+?)\s*(\d[\d\s，,、\-~—]*)$/);
-  if (m) { group = m[1].trim(); range = m[2].trim(); }
+  if (m) { group = canonGroup(m[1].trim()); range = m[2].trim(); }
   if (tags.includes('补图')) { group = s.replace(/\d+$/, '') || s; range = ''; }
   return { group, range, tags, dateTag };
 }
@@ -429,9 +443,15 @@ function simpleRange(r) {
 function mergeItems(items) {
   if (!mergeOn) return items;
   const out = [], groups = new Map();
+  // 拼着打的（九组-十组）：同一天里只有九组的那个文件也归到「九组-十组」一起合并
+  const mixed = [...new Set(items.map(x => canonGroup(x.g)).filter(g => g.includes('-')))];
+  const keyOf = x => { const g = canonGroup(x.g), t = groupTokens(g);
+    if (t.length === 1) { const hit = mixed.filter(mg => groupTokens(mg).includes(t[0])); if (hit.length === 1) return hit[0]; }
+    return g; };
   for (const x of items) {
     const segs = x.fault ? null : simpleRange(x.r);
     if (!segs) { out.push(x); continue; }
+    x.g = keyOf(x);
     const k = x.g + '\u0000' + x.nd;
     if (!groups.has(k)) { const o = { ...x, segs: [], nos: [], parts: [] }; groups.set(k, o); out.push(o); }
     const o = groups.get(k);
