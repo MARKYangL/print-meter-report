@@ -451,6 +451,13 @@ async function addFiles(machine, files) {
 // 谁算“原文件”：不带「故障」的优先，其次文件保存时间早的，再其次长的。补图不参与。
 const batchKey = folder => (folder.split('【')[0] || folder).trim();
 function dedupe() {
+  // 旧版本读进来（或同步过来）的记录没有按组拆开的信息：用记录里的批次补上
+  machines.forEach(m => m.files.forEach(f => {
+    if (f.parts === undefined && f.batches && f.batches.length && !(f.tags || []).includes('补图') && !f.error) {
+      const sp = splitParts(f.batches);
+      f.parts = sp ? sp.list : null; if (sp) { f.untagged = sp.untagged; f.untaggedShare = sp.untaggedShare; }
+    }
+  }));
   const all = [];
   machines.forEach(m => m.files.forEach(f => { if (!f.error) { f.dupOf = ''; f.partial = ''; all.push({ f, m }); } }));
   const eligible = all.filter(({ f }) => f.kind !== 'bu' && f.batches && f.batches.some(b => b.no));
