@@ -68,7 +68,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.16-1</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.16-2</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。</p>
 
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
@@ -457,6 +457,11 @@ function dedupe() {
       const sp = splitParts(f.batches);
       f.parts = sp ? sp.list : null; if (sp) { f.untagged = sp.untagged; f.untaggedShare = sp.untaggedShare; }
     }
+    // 文件名写的是拼组（九组十组混合），文件里其实只有一组：按实际那组记
+    if (!f.parts && !f.groupFixed && f.batches && groupTokens(f.group).length > 1) {
+      const ci = contentInfo(f.batches); f.groupFixed = true;
+      if (ci && ci.group && groupTokens(ci.group).length === 1 && groupTokens(f.group).includes(ci.group)) f.group = ci.group;
+    }
   }));
   const all = [];
   machines.forEach(m => m.files.forEach(f => { if (!f.error) { f.dupOf = ''; f.partial = ''; all.push({ f, m }); } }));
@@ -499,15 +504,10 @@ function simpleRange(r) {
 function mergeItems(items) {
   if (!mergeOn) return items;
   const out = [], groups = new Map();
-  // 拼着打的（九组-十组）：同一天里只有九组的那个文件也归到「九组-十组」一起合并
-  const mixed = [...new Set(items.map(x => canonGroup(x.g)).filter(g => g.includes('-')))];
-  const keyOf = x => { const g = canonGroup(x.g), t = groupTokens(g);
-    if (t.length === 1) { const hit = mixed.filter(mg => groupTokens(mg).includes(t[0])); if (hit.length === 1) return hit[0]; }
-    return g; };
   for (const x of items) {
     const segs = x.fault ? null : simpleRange(x.r);
     if (!segs) { out.push(x); continue; }
-    x.g = keyOf(x);
+    x.g = canonGroup(x.g);
     const k = x.g + '\u0000' + x.nd;
     if (!groups.has(k)) { const o = { ...x, segs: [], nos: [], parts: [] }; groups.set(k, o); out.push(o); }
     const o = groups.get(k);
