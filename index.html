@@ -84,6 +84,7 @@
       <button id="syncBtn">☁ 同步设置</button>
       <button id="ftBtn">📁 传文件</button>
       <button id="histBtn">📅 历史</button>
+      <button id="autoBtn">📂 自动读取</button>
     </div>
     <span class="grand">合计 <b id="grand">0.00</b> 米</span>
   </div>
@@ -112,6 +113,17 @@
     </div>
   </div>
 </div>
+<dialog id="autoDlg">
+  <b style="font-size:17px">自动读取打印文件</b>
+  <p style="color:var(--muted);font-size:13px;margin:6px 0 12px;line-height:1.6">选好放每天日期文件夹的那个文件夹（比如「打印文件」，里面有 12.14、12.15…），网页会自动读<b>今天日期</b>那个文件夹里的 .tpf，每 30 秒看一次有没有新文件。每台电脑设置一次就行。</p>
+  <label style="font-size:14px">这台电脑是 <select id="autoMachine" style="font-size:14px"></select></label>
+  <div style="margin-top:12px;font-size:14px">打印文件夹：<b id="autoDirName">还没选</b> <button id="autoPick" style="margin-left:6px">选择文件夹</button></div>
+  <div id="autoMsg" style="font-size:13px;margin-top:10px;line-height:1.6;color:var(--muted)"></div>
+  <div style="display:flex;justify-content:space-between;margin-top:14px">
+    <button id="autoOff">关闭自动读取</button>
+    <span style="display:flex;gap:8px"><button id="autoClose">取消</button><button id="autoSave" class="primary">开始自动读取</button></span>
+  </div>
+</dialog>
 <dialog id="histDlg" style="width:min(640px,94vw)">
   <div style="display:flex;justify-content:space-between;align-items:center">
     <button id="histPrev">◀</button><b id="histTitle" style="font-size:17px"></b><button id="histNext">▶</button>
@@ -730,7 +742,7 @@ function render() {
     card.querySelectorAll('[data-usename]').forEach(el => el.onclick = e => { e.preventDefault(); e.stopPropagation();
       const f = m.files[+el.dataset.usename]; f.group = f.nameGroup; f.range = f.nameRange; f.mismatch = false;
       reportEdited = false; dedupe(); render(); markDirty(m); });
-    card.querySelectorAll('[data-del]').forEach(el => el.onclick = () => { m.files.splice(+el.dataset.del, 1); reportEdited = false; dedupe(); render(); markDirty(m); });
+    card.querySelectorAll('[data-del]').forEach(el => el.onclick = () => { autoForget(m.files[+el.dataset.del]); m.files.splice(+el.dataset.del, 1); reportEdited = false; dedupe(); render(); markDirty(m); });
   });
   updateReport();
 }
@@ -1398,6 +1410,95 @@ $('histPrev').onclick = () => { if (--HI.m < 1) { HI.m = 12; HI.y--; } histLoad(
 $('histNext').onclick = () => { if (++HI.m > 12) { HI.m = 1; HI.y++; } histLoad(); };
 $('histClose').onclick = () => $('histDlg').close();
 $('toToday').onclick = () => { $('date').value = todayMD(); reportEdited = false; updateReport(); syncDay(); };
+
+// ---------- 自动读取：每天日期文件夹里的 .tpf ----------
+// 手动删掉的记录记下来（按天），自动读取不再加回来
+const autoSkip = () => { try { return new Set(JSON.parse(localStorage.getItem('mishu-auto-skip') || '[]')); } catch { return new Set(); } };
+function autoForget(f) { if (!f || !f.mtime) return; const st = autoSkip(); st.add(`${$('date').value.trim()}|${f.name}|${f.mtime}`);
+  try { localStorage.setItem('mishu-auto-skip', JSON.stringify([...st].slice(-500))); } catch {} }
+const AU = { dir: null, machine: '', on: false, timer: null, seen: new Map(), busy: false, last: '' };
+try { const c = JSON.parse(localStorage.getItem('mishu-auto') || '{}'); AU.machine = c.machine || ''; AU.on = !!c.on; } catch {}
+// 文件夹名里认日期：12.15 / 12-15 / 12_15 / 12月15日 / 2026-12-15 / 20261215 / 1215
+function folderMD(name) {
+  const n = String(name).trim();
+  let m = n.match(/(?:^|\D)(\d{1,2})\s*[.\-_/月]\s*(\d{1,2})(?:\s*日)?(?!\d)/g);
+  if (m) { const last = m[m.length - 1].match(/(\d{1,2})\s*[.\-_/月]\s*(\d{1,2})/); const mo = +last[1], d = +last[2]; if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return `${mo}.${d}`; }
+  m = n.match(/^(?:20\d{2})?(\d{2})(\d{2})$/); if (m && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= 31) return `${+m[1]}.${+m[2]}`;
+  return '';
+}
+async function autoFolders(md) {   // 今天的日期文件夹（可能有几个，比如「12.15」「12.15 补图」）
+  const out = [];
+  if (folderMD(AU.dir.name) === md) out.push({ h: AU.dir, path: AU.dir.name });   // 选的就是今天的文件夹
+  for await (const [n, h] of AU.dir.entries()) if (h.kind === 'directory' && folderMD(n) === md) out.push({ h, path: n });
+  return out;
+}
+async function walkTpf(h, path, out) {
+  for await (const [n, c] of h.entries()) {
+    if (c.kind === 'directory') await walkTpf(c, path + '/' + n, out);
+    else if (/\.tpf$/i.test(n)) out.push({ h: c, path: path + '/' + n });
+  }
+  return out;
+}
+function autoState(t, warn) { const b = $('autoBtn'); b.textContent = t; b.style.color = warn ? '#c2410c' : ''; b.style.borderColor = warn ? '#fdba74' : ''; }
+async function autoScan() {
+  if (!AU.on || !AU.dir || AU.busy) return;
+  const md = $('date').value.trim();
+  if (md !== todayMD()) return;   // 在看以前的记录时不动
+  const m = machines.find(x => x.name === AU.machine);
+  if (!m) { autoState('📂 自动读取：找不到「' + AU.machine + '」', true); return; }
+  let perm = 'granted'; try { perm = await AU.dir.queryPermission({ mode: 'read' }); } catch {}
+  if (perm !== 'granted') { autoState('📂 点这里继续自动读取', true); return; }
+  AU.busy = true;
+  try {
+    if (SY.loading) await SY.loading;   // 等同步的数据先到，免得重复读
+    const folders = await autoFolders(md);
+    if (!folders.length) { autoState(`📂 自动读取：还没有 ${md} 文件夹`); AU.last = `在「${AU.dir.name}」里还没找到 ${md} 的文件夹`; return; }
+    const list = []; for (const f of folders) await walkTpf(f.h, f.path, list);
+    const fresh = [];
+    for (const it of list) {
+      const file = await it.h.getFile();
+      const key = file.size + ':' + file.lastModified;
+      if (AU.seen.get(it.path) === key) continue;
+      if (Date.now() - file.lastModified < 5000) continue;   // 排版软件可能还在保存，下次再读
+      AU.seen.set(it.path, key);
+      if (machines.some(mm => mm.files.some(x => x.name === file.name && x.mtime === file.lastModified && !x.error))) continue;   // 已经有了（同步过来的、或被拖到别的机器）
+      if (autoSkip().has(`${md}|${file.name}|${file.lastModified}`)) continue;   // 你手动删掉的，不再读回来
+      file.fullPath = it.path; fresh.push(file);
+    }
+    if (fresh.length) await addFiles(m, fresh);
+    AU.last = `正在读「${AU.dir.name}」里的 ${folders.map(f => f.path).join('、')}，共 ${list.length} 个 .tpf` + (fresh.length ? `，刚加了 ${fresh.length} 个` : '');
+    autoState(`📂 自动读取中 · ${list.length}`);
+  } catch (e) { autoState('📂 自动读取出错', true); AU.last = '读取出错：' + fsErr(e); if (e && e.name === 'NotFoundError') { AU.dir = null; } }
+  finally { AU.busy = false; }
+}
+function autoStart() { clearInterval(AU.timer); if (AU.on && AU.dir) { autoScan(); AU.timer = setInterval(autoScan, 30000); } else autoState('📂 自动读取'); }
+idb('readonly', st => st.get('autodir')).then(d => { if (d) { AU.dir = d; autoStart(); } }).catch(() => {});
+$('autoBtn').onclick = async () => {
+  if (AU.on && AU.dir) {   // 浏览器重启后要点一下才能继续读
+    try { if (await AU.dir.queryPermission({ mode: 'read' }) !== 'granted' && await AU.dir.requestPermission({ mode: 'read' }) === 'granted') { autoScan(); return; } } catch {}
+  }
+  if (!window.showDirectoryPicker) { alert('这个浏览器不支持，请用 Edge 或 Chrome。'); return; }
+  $('autoMachine').innerHTML = machines.map(x => `<option ${x.name === AU.machine ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  $('autoDirName').textContent = AU.dir ? AU.dir.name : '还没选';
+  $('autoMsg').textContent = AU.on ? (AU.last || '') : '';
+  $('autoDlg').showModal();
+};
+$('autoPick').onclick = async () => {
+  try { const d = await showDirectoryPicker({ mode: 'read', id: 'mishu-auto' }); AU.pick = d; $('autoDirName').textContent = d.name;
+    const days = []; for await (const [n, h] of d.entries()) if (h.kind === 'directory' && folderMD(n)) days.push(n);
+    $('autoMsg').textContent = folderMD(d.name) ? `你选的是「${d.name}」这一天的文件夹。最好选它的上一级，这样每天会自动换到新日期。`
+      : days.length ? `找到 ${days.length} 个日期文件夹（${days.slice(-3).join('、')}…），没问题。` : '这个文件夹里没找到日期文件夹（比如 12.15），确认一下选得对不对。';
+  } catch {}
+};
+$('autoSave').onclick = async () => {
+  const d = AU.pick || AU.dir; if (!d) { $('autoMsg').textContent = '先选打印文件夹'; return; }
+  AU.dir = d; AU.pick = null; AU.machine = $('autoMachine').value; AU.on = true; AU.seen.clear();
+  try { localStorage.setItem('mishu-auto', JSON.stringify({ machine: AU.machine, on: true })); } catch {}
+  idb('readwrite', st => st.put(d, 'autodir')).catch(() => {});
+  $('autoDlg').close(); autoStart();
+};
+$('autoOff').onclick = () => { AU.on = false; try { localStorage.setItem('mishu-auto', JSON.stringify({ machine: AU.machine, on: false })); } catch {} $('autoDlg').close(); autoStart(); };
+$('autoClose').onclick = () => { AU.pick = null; $('autoDlg').close(); };
 
 load();
 render();
