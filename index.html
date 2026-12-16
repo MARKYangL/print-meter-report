@@ -68,7 +68,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.16-3</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.16-4</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
@@ -1342,8 +1342,14 @@ async function receive(m, dir) {
 // ---- 发送面板
 function ftRender() {
   const total = FT.files.reduce((s, f) => s + f.file.size, 0);
-  const tops = [...new Set(FT.files.map(f => f.path.split('/')[0]))];
-  $('ftList').textContent = FT.files.length ? `已选 ${FT.files.length} 个文件，共 ${human(total)}：${tops.slice(0, 8).join('、')}${tops.length > 8 ? ' 等' : ''}` : '还没选文件';
+  // 按最上一层列出来：每个文件夹 / 文件一行，可以单独删
+  const tops = new Map();
+  for (const f of FT.files) { const parts = f.path.split('/'), k = parts[0]; if (!tops.has(k)) tops.set(k, { dir: parts.length > 1, n: 0, size: 0 }); const t = tops.get(k); t.n++; t.size += f.file.size; }
+  $('ftList').innerHTML = FT.files.length
+    ? [...tops].map(([k, t]) => `<div style="display:flex;gap:8px;align-items:center;padding:3px 0;color:var(--text)"><span>${t.dir ? '📁' : '📄'}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(k)}</span><span style="color:var(--muted)">${t.dir ? t.n + ' 个文件 · ' : ''}${human(t.size)}</span><button class="link" data-ftx="${esc(k)}" title="去掉">✕</button></div>`).join('')
+      + `<div style="margin-top:4px">共 ${tops.size} 项，${FT.files.length} 个文件，${human(total)}　<span style="color:var(--muted)">可以继续添加，一起发</span></div>`
+    : '还没选文件（可以一次拖好几个文件夹进来，也可以多点几次「选文件夹」累加）';
+  document.querySelectorAll('[data-ftx]').forEach(b => b.onclick = () => { const k = b.dataset.ftx; FT.files = FT.files.filter(f => f.path.split('/')[0] !== k); ftRender(); });
   $('ftPeers').innerHTML = FT.peers.length ? FT.peers.map(p => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0"><label style="display:flex;gap:8px;align-items:center"><input type="radio" name="ftTo" value="${esc(p.id)}"> ${esc(p.name)}</label><label style="font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center"><input type="checkbox" class="ftAutoP" data-id="${esc(p.id)}" ${FT.auto.has(p.id) ? 'checked' : ''}> 它发来的自动接收</label></div>`).join('')
     : '<div style="color:var(--muted);font-size:13px">同组里还没有别的电脑在线。对方要打开这个网页，并且用同一个组密码设置好同步。</div>';
   $('ftGo').disabled = !FT.files.length;
