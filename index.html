@@ -68,9 +68,14 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.16-2</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.16-3</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。</p>
 
+  <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
+    浏览器重启后，要你点一下才能继续<span id="permWhat"></span>。
+    <button id="permBtn" class="primary" style="margin-left:8px">点这里恢复</button>
+    <div style="font-size:13px;margin-top:4px">弹出提示时选「<b>每次访问时都允许</b>」，以后重启电脑也不用再点了。</div>
+  </div>
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
   <div class="bar">
     <div class="grp">
@@ -1523,6 +1528,23 @@ function autoUnskipToday() { const md = $('date').value.trim(); const st = [...a
 $('autoRe').onclick = () => { autoUnskipToday(); AU.seen.clear(); AU.stats = null; $('autoMsg').textContent = '正在重新读取…'; autoScan().then(() => { $('autoMsg').textContent = AU.last || ''; }); };
 $('autoOff').onclick = () => { AU.on = false; try { localStorage.setItem('mishu-auto', JSON.stringify({ machine: AU.machine, on: false })); } catch {} $('autoDlg').close(); autoStart(); };
 $('autoClose').onclick = () => { AU.pick = null; $('autoDlg').close(); };
+
+// ---------- 重启后恢复文件夹权限（浏览器规定必须点一下） ----------
+async function permCheck() {
+  const need = [];
+  try { if (FT.dir && FT.auto && FT.auto.size && await FT.dir.queryPermission({ mode: 'readwrite' }) !== 'granted') need.push(['recv', '自动接收别的电脑发来的文件']); } catch {}
+  try { if (AU.dir && AU.on && await AU.dir.queryPermission({ mode: 'read' }) !== 'granted') need.push(['auto', '自动读取打印文件']); } catch {}
+  $('permWarn').style.display = need.length ? '' : 'none';
+  $('permWhat').textContent = need.map(x => x[1]).join('、');
+  return need;
+}
+$('permBtn').onclick = async () => {
+  for (const [k] of await permCheck()) {
+    try { if (k === 'recv') await FT.dir.requestPermission({ mode: 'readwrite' }); else await AU.dir.requestPermission({ mode: 'read' }); } catch {}
+  }
+  if (!(await permCheck()).length) autoScan();
+};
+setTimeout(permCheck, 2000); setInterval(permCheck, 60000);
 
 load();
 render();
