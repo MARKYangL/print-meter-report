@@ -68,7 +68,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.17-1</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.20-1</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
@@ -363,6 +363,7 @@ function batchNo(folder) {
 function parseName(file) {
   let s = file.replace(/\.tpf$/i, '').trim();
   const tags = [];
+  s = s.replace(/提前(打印|打)?/g, '提前打印');   // 只写「提前」「提前打」也算
   for (const t of ['提前打印', '故障', '补图', '重打', '换纸', '加急']) {
     if (s.includes(t)) { tags.push(t); if (t !== '补图') s = s.split(t).join(' '); }
   }
@@ -403,6 +404,18 @@ function load() {
 function todayMD() { const d = new Date(); return `${d.getMonth() + 1}.${d.getDate()}`; }
 
 // 种类：当天 / 提前打印 / 补图
+// 「12.21」这种日期转成真正的日期（跨年时取离今天最近的那一年）
+function mdDate(md) {
+  const m = String(md || '').match(/^(\d{1,2})\.(\d{1,2})$/); if (!m) return null;
+  const now = new Date(), y = now.getFullYear();
+  return [y - 1, y, y + 1].map(yy => new Date(yy, +m[1] - 1, +m[2])).sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0];
+}
+// 整个文件夹名就是日期才算（12.21 / 12-21 / 12月21日 / 2026-12-21 / 1221），「八组 8-18」这种不算
+function pureMD(name) {
+  const n = String(name).trim();
+  return /^(?:20\d{2}\s*[.\-_年]\s*)?\d{1,2}\s*[.\-_月]\s*\d{1,2}\s*日?$|^(?:20\d{2})?\d{4}$/.test(n) ? folderMD(n) : '';
+}
+const isFuture = (md, than) => { const a = mdDate(md), b = mdDate(than); return a && b && a > b; };
 function kindOf(tags) { return tags.includes('补图') ? 'bu' : tags.includes('提前打印') ? 'early' : 'normal'; }
 
 function nextDay(s) {
@@ -426,13 +439,13 @@ async function addFiles(machine, files) {
     const c = {}; for (const f of files) if (/\.tpf$/i.test(f.name) && f.lastModified) { const d = new Date(f.lastModified); const k = `${d.getMonth() + 1}.${d.getDate()}`; c[k] = (c[k] || 0) + 1; }
     const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; if (k) $('date').value = k;
   }
-  { const dm0 = files.map(f => f.webkitRelativePath || f.fullPath || '').join('/').split('/').map(x => x.trim()).find(x => /^\d{1,2}\.\d{1,2}$/.test(x));
-    if (dm0 && !machines.some(m => m.files.length)) $('date').value = dm0; }
+  { const dm0 = files.map(f => f.webkitRelativePath || f.fullPath || '').join('/').split('/').map(x => pureMD(x)).find(Boolean);
+    if (dm0 && !isFuture(dm0, todayMD()) && !machines.some(m => m.files.length)) $('date').value = dm0; }   // 第二天的文件夹不改日期
   await syncDay();
   for (const f of files) {
     const rel = f.webkitRelativePath || f.fullPath || '';
-    const dm = rel.split('/').map(x => x.trim()).find(x => /^\d{1,2}\.\d{1,2}$/.test(x));
-    if (dm && !machines.some(m => m.files.length)) $('date').value = dm;   // 第一次拖文件夹时用文件夹名当日期
+    const dm = rel.split('/').map(x => pureMD(x)).find(Boolean);
+    if (dm && !isFuture(dm, todayMD()) && !machines.some(m => m.files.length)) $('date').value = dm;   // 第一次拖文件夹时用文件夹名当日期
     if (!/\.tpf$/i.test(f.name)) continue;
     const i = machine.files.findIndex(x => x.name === f.name);
     if (i >= 0) machine.files.splice(i, 1);
@@ -440,6 +453,9 @@ async function addFiles(machine, files) {
     try {
       const r = parseTpf(await f.arrayBuffer(), f.name);
       rec = { ...r, kind: kindOf(r.tags), on: true, mtime: f.lastModified || 0 };
+      // 文件名或所在文件夹是之后的日期（比如今天打 12.21 的）：算提前打印
+      const fd = r.dateTag || dm || '';
+      if (rec.kind === 'normal' && fd && isFuture(fd, $('date').value.trim())) { rec.kind = 'early'; rec.dateTag = fd; }
     } catch (e) { rec = { name: f.name, error: e.message || String(e), on: false }; }
     machine.files.push(rec);
   }
