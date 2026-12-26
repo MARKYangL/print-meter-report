@@ -68,8 +68,8 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.20-1</span></h1>
-  <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。</p>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.26-1</span></h1>
+  <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
     浏览器重启后，要你点一下才能继续<span id="permWhat"></span>。
@@ -110,6 +110,9 @@
       <details class="note"><summary>使用说明</summary>
         · 米数 = 排版文件里的页面长度（实际出到 prn 的长度）。<br>
         · 文件名带「提前打印」的，日报里自动标成第二天的日期，比如（12.7）。<br>
+        · 放在「提前打印」文件夹里的（文件夹名带「提前」就行，可以写日期，比如「提前打印12.27」），也算提前打印；自动读取时，后来才挪进去的也认。<br>
+        · 编号按文件里实际有的单写：连着的写 18-20，中间缺号写 1、3、5。<br>
+        · 类型手动改过以后，网页不会再自动改它。<br>
         · 文件名带「补图」的，在该机器下合成一行「补图」，米数算进它所在机器的总计。<br>
         · 取消后重新排版再打的文件（批次都已在别的文件里出现过）会自动标成「重打，不计」，只算原文件的长度。判断不对的话，手动勾上或去掉就行。<br>
         · 组别、范围可以在表格里直接改，日报跟着变。<br>
@@ -245,6 +248,8 @@ function parseTpf(buf, name) {
   });
 
   const info = parseName(name);
+  // 「红组 1.3」写的是 1 和 3 两个单，不是 1 月 3 日
+  if (info.dateTag && !info.range && [...new Set(batches.map(b => b.no).filter(Boolean))].sort((a, b) => a - b).join('.') === info.dateTag) info.dateTag = '';
   // 文件名读不出「组别 + 范围」时（随便起的名字），按文件里的订单文件夹识别
   const okName = info.range && /(组|^[甲乙丙丁戊己庚辛壬癸])$/.test(info.group);
   const fromContent = contentInfo(batches);
@@ -254,14 +259,17 @@ function parseTpf(buf, name) {
     info.auto = true;
   } else if (okName && !info.tags.includes('补图') && fromContent && fromContent.group
              && groupTokens(fromContent.group).length < 2   // 拼组文件会按组拆开显示，不用再提示
-             && (!groupTokens(fromContent.group).every(t => groupTokens(info.group).includes(t)) || normRange(info.range) !== normRange(fromContent.range))) {
+             && (!groupTokens(fromContent.group).every(t => groupTokens(info.group).includes(t))
+                 || ![fromContent.range, contentInfo(batches, true).range].some(x => normRange(x) === normRange(info.range)))) {   // 1,3,5 写成 1-5 不算写错，fixRange 会改过来
     // 文件名写错了（比如九组的写成八组、范围写错）：以文件里的订单为准，并提示
     info.nameGroup = info.group; info.nameRange = info.range;
     info.group = fromContent.group; info.range = fromContent.range;
     info.mismatch = true;
   }
   const parts = info.tags.includes('补图') ? null : splitParts(batches);
-  return { name, ...info, pageW, meters: Math.round(pageH / 1e5) / 100, images: recs.length, batches, ...(parts ? { parts: parts.list, untagged: parts.untagged, untaggedShare: parts.untaggedShare } : {}),
+  // 排版里的图是不是都放在「提前打印」文件夹里
+  const picE = recs.map(r => earlyDir(r.path)), picEarly = recs.length && picE.every(Boolean) ? { dates: [...new Set(picE.flatMap(e => e.dates))], dash: [] } : null;
+  return { name, ...info, ...(picEarly ? { picEarly } : {}), pageW, meters: Math.round(pageH / 1e5) / 100, images: recs.length, batches, ...(parts ? { parts: parts.list, untagged: parts.untagged, untaggedShare: parts.untaggedShare } : {}),
            contentEnd: recs.length ? Math.max(...recs.map(r => r.y2)) / UNIT : 0 };
 }
 
@@ -283,14 +291,22 @@ const groupSet = g => (normGroup(g).match(/[一二三四五六七八九十百大
 const normRange = r => String(r || '').replace(/\s/g, '').replace(/[,，、]/g, '，').replace(/[~—–－]/g, '-');
 // 从订单文件夹名认组别和批次范围："GOFO-59，九组多件…" → 九组 / 59；"CBS-丁-1，…" → 丁 / 1
 // 几组拼在一起排版的文件：按每张图所属的订单文件夹认组，按图在版面上占的面积分这个文件的米数
-function rangeText(nosSet) {
+// 编号写法：连着的（隔 1）写成 18-20；八组 8,18,28 这种隔 10 一档的写成 8-28；中间缺号就一个个写：1、3、5
+// 隔 10 只用在数字组（七组、八组、九组、十组…），而且尾数都一样；丙 8 和 18 是两个单，不能写成 8-18
+function stepOf(nos, g) {
+  const t = groupTokens(g), named = String(g || '').trim();
+  return nos.length > 1 && nos.every(n => n % 10 === nos[0] % 10) && (!named || t.length && t.every(x => groupRank(x) < 100)) ? 10 : 1;
+}
+const segsText = (segs, sep = '、') => segs.map(([a, b]) => a === b ? a : a + '-' + b).join(sep);
+function segsOf(nosSet, g, loose) {
   const nos = [...nosSet].sort((a, b) => a - b);
-  let step = 0; for (let i = 1; i < nos.length; i++) { const d = nos[i] - nos[i - 1]; if (!step || d < step) step = d; }
-  step = step || 1;
+  let step = stepOf(nos, g);
+  if (loose) { step = 0; for (let i = 1; i < nos.length; i++) { const d = nos[i] - nos[i - 1]; if (!step || d < step) step = d; } step = step || 1; }   // 12.20 以前的写法：1,3,5 也写成 1-5，只用来认旧记录和旧文件名
   const segs = [];
   for (const n of nos) { const l = segs[segs.length - 1]; if (l && n <= l[1] + step) l[1] = n; else segs.push([n, n]); }
-  return segs.map(([a, b]) => a === b ? a : a + '-' + b).join('，');
+  return segs;
 }
+const rangeText = (nosSet, g) => segsText(segsOf(nosSet, g));
 function splitParts(batches) {
   const byG = new Map(); let untagged = 0, untaggedArea = 0;
   for (const b of batches) {
@@ -303,7 +319,7 @@ function splitParts(batches) {
   if (byG.size < 2) return null;
   const list = [...byG.values()].sort((a, b) => groupRank(a.g) - groupRank(b.g) || a.g.localeCompare(b.g));
   const tot = list.reduce((a, o) => a + o.area, 0) + untaggedArea, cnt = list.reduce((a, o) => a + o.count, 0) + untagged;
-  return { untagged, list: list.map(o => ({ g: o.g, r: rangeText(o.nos), nos: [...o.nos].sort((a, b) => a - b), share: tot > 0 ? o.area / tot : o.count / cnt, count: o.count })),
+  return { untagged, list: list.map(o => ({ g: o.g, r: rangeText(o.nos, o.g), nos: [...o.nos].sort((a, b) => a - b), share: tot > 0 ? o.area / tot : o.count / cnt, count: o.count })),
            untaggedShare: tot > 0 ? untaggedArea / tot : untagged / cnt };
 }
 // 按比例分米数，保证加起来正好等于文件米数
@@ -319,7 +335,7 @@ function batchGroup(folder) {
   const m = f.match(/[，,]\s*([一二三四五六七八九十百大小红橙黄绿青蓝紫白黑粉金银]{1,3}组)/) || f.match(/-([甲乙丙丁戊己庚辛壬癸])-\d/) || f.match(/([一二三四五六七八九十大小红黄绿蓝白黑]{1,3}组)/);
   return m ? m[1] : '';
 }
-function contentInfo(batches) {
+function contentInfo(batches, loose) {
   // 每个批次认出组别和编号；一个文件里可能混着几组（比如九组-十组），每组单独算范围
   const byG = new Map(); let untagged = [];
   for (const b of batches) {
@@ -329,25 +345,16 @@ function contentInfo(batches) {
     if (!byG.has(gname)) byG.set(gname, { count: 0, nos: new Set() });
     const g = byG.get(gname); g.count += b.count; g.nos.add(no);
   }
-  const segsOf = nosSet => {
-    const nos = [...nosSet].sort((a, b) => a - b);
-    // 编号间隔（红组 1,3,5 隔 2；九组 59,69 隔 10），隔一档算连续，断开的用逗号
-    let step = 0; for (let i = 1; i < nos.length; i++) { const d = nos[i] - nos[i - 1]; if (!step || d < step) step = d; }
-    step = step || 1;
-    const segs = [];
-    for (const n of nos) { const l = segs[segs.length - 1]; if (l && n <= l[1] + step) l[1] = n; else segs.push([n, n]); }
-    return segs;
-  };
-  const txt = segs => segs.map(([a, b]) => a === b ? a : a + '-' + b).join('，');
+  const txt = segsText;
   let gs = [...byG.entries()].map(([name, v]) => ({ name, ...v }));
   const main = gs;
   if (!main.length && !untagged.length) return null;
-  if (!main.length) return { group: '', range: txt(segsOf(new Set(untagged))) };
+  if (!main.length) return { group: '', range: txt(segsOf(new Set(untagged), '', loose)) };
   const top = main.sort((a, b) => b.count - a.count)[0];
   untagged.forEach(n => top.nos.add(n));   // 认不出组别的批次算到图最多的那组
-  if (main.length === 1) return { group: top.name, range: txt(segsOf(top.nos)), groups: [top.name] };
+  if (main.length === 1) return { group: top.name, range: txt(segsOf(top.nos, top.name, loose)), groups: [top.name] };
   main.sort((a, b) => groupRank(a.name) - groupRank(b.name) || Math.min(...a.nos) - Math.min(...b.nos));
-  const per = main.map(g => ({ name: g.name, segs: segsOf(g.nos) }));
+  const per = main.map(g => ({ name: g.name, segs: segsOf(g.nos, g.name, loose) }));
   const all = main.flatMap(g => [...g.nos]);
   const range = per.every(p => p.segs.length === 1) ? `${Math.min(...all)}-${Math.max(...all)}` : per.map(p => p.name + ' ' + txt(p.segs)).join('，');
   return { group: main.map(g => g.name).join('-'), range, groups: main.map(g => g.name) };
@@ -416,6 +423,43 @@ function pureMD(name) {
   return /^(?:20\d{2}\s*[.\-_年]\s*)?\d{1,2}\s*[.\-_月]\s*\d{1,2}\s*日?$|^(?:20\d{2})?\d{4}$/.test(n) ? folderMD(n) : '';
 }
 const isFuture = (md, than) => { const a = mdDate(md), b = mdDate(than); return a && b && a > b; };
+// 路径里有没有「提前 / 提前打 / 提前打印」文件夹（只看文件夹，不看文件名）；带日期的话一起认出来
+function earlyDir(path) {
+  const dirs = String(path || '').split(/[\\/]/).slice(0, -1);
+  const hit = dirs.filter(x => x.includes('提前'));
+  if (!hit.length) return null;
+  // 「提前打印12.27」「12月27日提前打」是日期；「提前打印 12-27」也可能是编号，另外放，只有很近的日子才当日期
+  const dates = [], dash = [];
+  for (const x of [...hit, ...dirs.filter(x => !hit.includes(x))]) {
+    const n = x.replace(/提前(打印|打)?/g, ' ').replace(/[()（）【】\[\]号的]/g, ' ').trim();
+    const m = n.match(/(?:^|[^\d.])(\d{1,2})[.月](\d{1,2})(?![\d.])/), md = (hit.includes(x) && m && folderMD(m[1] + '.' + m[2])) || pureMD(n);
+    if (md) (/[.月年]|^\d+$/.test(n) ? dates : dash).push(md);
+  }
+  return { dates, dash };
+}
+function earlyDate(e, day) {
+  const ahead = md => isFuture(md, day) ? Math.round((mdDate(md) - mdDate(day)) / 864e5) : 99;
+  return e.dates.find(x => ahead(x) <= 14) || e.dash.find(x => ahead(x) <= 3) || '';
+}
+// 类型是不是你手动选的（旧记录没有记，就看它和自动认出来的一不一样）
+const autoKind = f => { const k = kindOf(f.tags || []); return k === 'normal' && (f.dirEarly || f.picAuto || isFuture(f.dateTag, $('date').value.trim())) ? 'early' : k; };
+const kindByHand = f => !!f.kindManual || f.kind !== autoKind(f);
+// 放在「提前打印」文件夹里的：算提前打印。你手动选过类型的不动，补图还是补图
+function markEarly(f, e, mark, how) {
+  const day = $('date').value.trim(), d = earlyDate(e, day);
+  if (f.kind === 'normal' && !kindByHand(f)) {
+    f.oldTag = f.dateTag || ''; f.kind = 'early'; f[mark] = how || true;
+    if (!isFuture(f.dateTag, day)) f.dateTag = d;
+    return true;
+  }
+  if (f.kind !== 'early') return false;
+  // 已经是提前打印的：文件夹上写了日期就用上（文件名自己写了日期的，用文件名的）
+  const want = f[mark] ? (isFuture(f.oldTag, day) ? f.oldTag : d) : (isFuture(f.dateTag, day) || !d ? f.dateTag || '' : d);
+  if ((f.dateTag || '') === want) return false;
+  f.dateTag = want; return true;
+}
+function unmarkEarly(f) { f.kind = 'normal'; f.dateTag = f.oldTag || ''; delete f.dirEarly; delete f.picAuto; delete f.oldTag; return true; }
+function setKind(f, k) { if (k !== 'early' && (f.dirEarly || f.picAuto)) unmarkEarly(f); f.kind = k; f.kindManual = true; }   // 手动选的类型，以后不会自动改
 function kindOf(tags) { return tags.includes('补图') ? 'bu' : tags.includes('提前打印') ? 'early' : 'normal'; }
 
 function nextDay(s) {
@@ -447,15 +491,20 @@ async function addFiles(machine, files) {
     const dm = rel.split('/').map(x => pureMD(x)).find(Boolean);
     if (dm && !isFuture(dm, todayMD()) && !machines.some(m => m.files.length)) $('date').value = dm;   // 第一次拖文件夹时用文件夹名当日期
     if (!/\.tpf$/i.test(f.name)) continue;
-    const i = machine.files.findIndex(x => x.name === f.name);
+    const i = machine.files.findIndex(x => x.name === f.name), old = machine.files[i];
     if (i >= 0) machine.files.splice(i, 1);
     let rec;
     try {
       const r = parseTpf(await f.arrayBuffer(), f.name);
       rec = { ...r, kind: kindOf(r.tags), on: true, mtime: f.lastModified || 0 };
       // 文件名或所在文件夹是之后的日期（比如今天打 12.21 的）：算提前打印
-      const fd = r.dateTag || dm || '';
+      const ed = earlyDir(rel), fd = r.dateTag || (ed ? '' : dm) || '';
       if (rec.kind === 'normal' && fd && isFuture(fd, $('date').value.trim())) { rec.kind = 'early'; rec.dateTag = fd; }
+      const same = old && !old.error && ((old.mtime && old.mtime === rec.mtime) || batchList(old) === batchList(rec));   // 同一个文件又读了一次
+      if (same && kindByHand(old)) { rec.kind = old.kind; rec.dateTag = old.dateTag; rec.kindManual = true; } else rec.kindManual = false;
+      if (ed) markEarly(rec, ed, 'dirEarly', f.fromAuto ? 'auto' : 'drag');
+      else if (same && old.dirEarly && !rel.replace(/^\/+/, '').includes('/')) markEarly(rec, { dates: [old.dateTag || ''], dash: [] }, 'dirEarly', old.dirEarly);   // 单独拖进来的看不到文件夹，照上次认出来的
+      if (rec.kind === 'normal' && rec.picEarly && earlyDate(rec.picEarly, $('date').value.trim())) markEarly(rec, rec.picEarly, 'picAuto');
     } catch (e) { rec = { name: f.name, error: e.message || String(e), on: false }; }
     machine.files.push(rec);
   }
@@ -470,7 +519,19 @@ async function addFiles(machine, files) {
 // 规则：每个订单批次（GOFO-59… 这类文件夹）只算一次。
 // 一个文件里的批次如果全部已经在别的文件里出现过（图数也不多于原来的），就当作取消后的重打，不计米数。
 // 谁算“原文件”：不带「故障」的优先，其次文件保存时间早的，再其次长的。补图不参与。
+const batchList = f => (f.batches || []).map(b => b.folder).sort().join('\n') || f.name + f.meters;
 const batchKey = folder => (folder.split('【')[0] || folder).trim();
+// 旧记录（和文件名）里把 1,3,5 写成 1-5 的，按文件里的单改过来，每条只改一次；你手动改过的范围不动
+function fixRange(f) {
+  if (f.rangeFixed || f.error || !f.batches || !f.batches.length) return;
+  f.rangeFixed = true;
+  (f.parts || []).forEach(p => { if (p.nos) p.r = rangeText(p.nos, p.g); });
+  if ((f.tags || []).includes('补图') || f.kind === 'bu' || !f.range) return;
+  const a = contentInfo(f.batches, true), b = contentInfo(f.batches), now = normRange(f.range);
+  if (!a || (now !== normRange(a.range) && now !== normRange(b.range)) || a.group && !groupTokens(a.group).every(t => groupTokens(f.group).includes(t))) return;
+  if (now !== normRange(b.range) && !f.parts && !f.mismatch && normRange(parseName(f.name).range) === now) f.wasRange = f.range;
+  f.range = b.range;
+}
 function dedupe() {
   // 旧版本读进来（或同步过来）的记录没有按组拆开的信息：用记录里的批次补上
   machines.forEach(m => m.files.forEach(f => {
@@ -483,6 +544,7 @@ function dedupe() {
       const ci = contentInfo(f.batches); f.groupFixed = true;
       if (ci && ci.group && groupTokens(ci.group).length === 1 && groupTokens(f.group).includes(ci.group)) f.group = ci.group;
     }
+    fixRange(f);
   }));
   const all = [];
   machines.forEach(m => m.files.forEach(f => { if (!f.error) { f.dupOf = ''; f.partial = ''; all.push({ f, m }); } }));
@@ -536,16 +598,15 @@ function mergeItems(items) {
   }
   for (const o of groups.values()) {
     if (o.parts.length < 2) { Object.assign(o, o.parts[0]); continue; }
-    // 这一组的编号间隔：红组 1,3,5… 隔 2；九组 59,69… 隔 10；看不出来就按 1
-    // 几组拼着打的（九组-十组）：每组各自算间隔（九组 69,79… 隔 10），不能把 69、70 当成隔 1
-    const minStep = arr => { const ns = [...new Set(arr)].sort((a, b) => a - b); let st = 0; for (let i = 1; i < ns.length; i++) { const d = ns[i] - ns[i - 1]; if (d > 0 && (!st || d < st)) st = d; } return st; };
+    // 隔 1 的接上；数字组隔 10 一档的也接上（八组 8-28 + 38 → 8-38）；别的缺号分开写
+    // 几组拼着打、写成一行的（九组-十组 9-30 + 39-89）：每组各自看
     const byG = new Map(); for (const [g, n] of o.gn || []) { if (!byG.has(g)) byG.set(g, []); byG.get(g).push(n); }
-    let step = byG.size > 1 ? Math.min(...[...byG.values()].map(minStep).filter(Boolean)) : minStep(o.nos);
-    if (!isFinite(step) || !step) step = minStep(o.nos) || 1;
+    const step = groupTokens(o.g).length > 1 ? (byG.size > 1 && [...byG].every(([g, ns]) => stepOf([ns[0], ...ns], g) === 10) ? 10 : 1)
+      : stepOf([...o.segs.flat(), ...o.nos], o.g);
     const segs = o.segs.sort((a, b) => a[0] - b[0]), joined = [];
     for (const s of segs) { const last = joined[joined.length - 1]; if (last && s[0] <= last[1] + step) last[1] = Math.max(last[1], s[1]); else joined.push([...s]); }
     o.meters = o.parts.reduce((t, p) => t + p.meters, 0);
-    o.label = `${o.g} ${joined.map(([a, b]) => a === b ? a : a + '-' + b).join('，')}`;
+    o.label = `${o.g} ${segsText(joined)}`;
   }
   return out;
 }
@@ -569,15 +630,16 @@ function reportData() {
   const date = $('date').value.trim();
   const nd = nextDay(date);
   const label = f => `${f.group}${f.range ? ' ' + f.range : ''}${f.tags.includes('故障') ? '（故障）' : ''}`;
+  const ndOf = f => f.dateTag || (f.kind === 'early' ? nd : '');   // 提前打印没写日期的就是第二天
   const list = machines.filter(m => m.files.some(f => f.on && !f.error)).map(m => {
     const on = m.files.filter(f => f.on && !f.error);
     const items = k => mergeItems(on.filter(f => f.kind === k).flatMap(f => {
       if (f.parts && !f.noSplit) {   // 拼组文件：每组一行
         const ps = f.untagged ? [...f.parts, { g: '未认出组别', r: '', nos: [], share: f.untaggedShare || 0 }] : f.parts;
         const ms = splitMeters(f.meters, ps.map(p => p.share));
-        return ps.map((p, i) => ({ label: p.r ? `${p.g} ${p.r}` : p.g, meters: ms[i], nd: f.dateTag || '', g: p.g, r: p.r, fault: f.tags.includes('故障'), nos: p.nos, gn: p.nos.map(n => [p.g, n]) }));
+        return ps.map((p, i) => ({ label: p.r ? `${p.g} ${p.r}` : p.g, meters: ms[i], nd: ndOf(f), g: p.g, r: p.r, fault: f.tags.includes('故障'), nos: p.nos, gn: p.nos.map(n => [p.g, n]) }));
       }
-      return [({ label: label(f), meters: f.meters, nd: f.dateTag || '', g: f.group, r: f.range, fault: f.tags.includes('故障'), nos: (f.batches || []).map(b => parseInt(b.no, 10)).filter(n => !isNaN(n)),
+      return [({ label: label(f), meters: f.meters, nd: ndOf(f), g: f.group, r: f.range, fault: f.tags.includes('故障'), nos: (f.batches || []).map(b => parseInt(b.no, 10)).filter(n => !isNaN(n)),
       gn: (f.batches || []).map(b => [batchGroup(b.folder), parseInt(b.no, 10)]).filter(x => !isNaN(x[1])) })];
     }));
     return { name: m.name, total: machineTotal(m), normal: items('normal'), early: items('early'),
@@ -637,7 +699,7 @@ function drawReport() {
     if (!first) { g.strokeStyle = '#eef0f3'; g.beginPath(); g.moveTo(P + 16, y); g.lineTo(W - P - 16, y); g.stroke(); }
     first = false;
     g.font = F(opt.bold ? 700 : 400, 15); g.fillStyle = opt.color || '#1f2937';
-    g.fillText(label, P + 16 + (opt.indent || 0), y + RH / 2);
+    g.fillText(label, P + 16 + (opt.indent || 0), y + RH / 2, W - 2 * P - 32 - 80 - (opt.indent || 0));   // 编号很多时压窄，不盖住米数
     g.textAlign = 'right'; g.font = F(600, 15); g.fillText(val, W - P - 16, y + RH / 2); g.textAlign = 'left';
     y += RH;
   };
@@ -683,7 +745,7 @@ function render() {
       ? `<tr class="off"><td></td><td class="fname" title="${esc(f.name)}">${esc(f.name)}</td><td colspan="5" class="err">读取失败：${esc(f.error)}</td><td><button class="link" data-del="${i}">✕</button></td></tr>`
       : `<tr class="${f.on ? '' : 'off'}" draggable="true" data-row="${i}">
           <td><input type="checkbox" data-on="${i}" ${f.on ? 'checked' : ''}></td>
-          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:#2563eb">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.mismatch && !f.dupOf ? `<div style="font-size:12px;color:#c2410c;white-space:normal">⚠ 文件名写的是「${esc(f.nameGroup)} ${esc(f.nameRange)}」，文件里实际是「${esc(f.group)} ${esc(f.range)}」，已按文件里的算 · <a href="#" data-usename="${i}">用文件名的</a></div>` : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
+          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:#2563eb">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.wasRange && !f.dupOf ? `<div style="font-size:12px;color:#2563eb;white-space:normal">文件名写的是 ${esc(f.wasRange)}，文件里只有 ${esc(f.range)}，已按文件里的写</div>` : ''}${f.dirEarly && f.kind === 'early' ? '<div style="font-size:12px;color:#2563eb;white-space:normal">在「提前打印」文件夹里，算提前打印</div>' : ''}${f.picAuto && f.kind === 'early' ? '<div style="font-size:12px;color:#2563eb;white-space:normal">图片在「提前打印」文件夹里，算提前打印</div>' : ''}${f.picEarly && f.kind === 'normal' && !kindByHand(f) ? `<div style="font-size:12px;color:#2563eb;white-space:normal">图片都在「提前打印」文件夹里 · <a href="#" data-early="${i}">改成提前打印</a></div>` : ''}${f.mismatch && !f.dupOf ? `<div style="font-size:12px;color:#c2410c;white-space:normal">⚠ 文件名写的是「${esc(f.nameGroup)} ${esc(f.nameRange)}」，文件里实际是「${esc(f.group)} ${esc(f.range)}」，已按文件里的算 · <a href="#" data-usename="${i}">用文件名的</a></div>` : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
           ${f.parts && !f.noSplit ? `<td colspan="2" class="split">${(() => { const ms = splitMeters(f.meters, f.parts.map(p => p.share).concat(f.untagged ? [f.untaggedShare || 0] : [])); return f.parts.map((p, k) =>
               `<div><b>${esc(p.g)}</b> ${esc(p.r)} <span>${p.count} 张图 · ≈ ${fmt(ms[k])} 米</span></div>`).join('')
               + (f.untagged ? `<div class="err">⚠ 有 ${f.untagged} 张图认不出是哪组（≈ ${fmt(ms[ms.length - 1])} 米），日报里单独列成「未认出组别」，请核对</div>` : ''); })()}
@@ -745,8 +807,9 @@ function render() {
     });
     card.querySelectorAll('[data-on]').forEach(el => el.onchange = () => { const f = m.files[+el.dataset.on]; f.on = el.checked; f.manual = true; reportEdited = false; dedupe(); render(); markDirty(m); });
     card.querySelectorAll('[data-group]').forEach(el => el.oninput = () => { m.files[+el.dataset.group].group = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
-    card.querySelectorAll('[data-range]').forEach(el => el.oninput = () => { m.files[+el.dataset.range].range = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
-    card.querySelectorAll('[data-kind]').forEach(el => el.onchange = () => { m.files[+el.dataset.kind].kind = el.value; reportEdited = false; dedupe(); render(); markDirty(m); });
+    card.querySelectorAll('[data-range]').forEach(el => el.oninput = () => { const f = m.files[+el.dataset.range]; f.range = el.value; f.rangeFixed = true; delete f.wasRange; reportEdited = false; updateReport(); markDirty(m, 1200); });
+    card.querySelectorAll('[data-kind]').forEach(el => el.onchange = () => { setKind(m.files[+el.dataset.kind], el.value); reportEdited = false; dedupe(); render(); markDirty(m); });
+    card.querySelectorAll('[data-early]').forEach(el => el.onclick = e => { e.preventDefault(); setKind(m.files[+el.dataset.early], 'early'); reportEdited = false; dedupe(); render(); markDirty(m); });
     card.querySelectorAll('[data-m]').forEach(el => {
       el.oninput = () => {
         const f = m.files[+el.dataset.m]; if (f.orig == null && !f.handAdded) f.orig = f.meters;
@@ -1482,7 +1545,7 @@ $('toToday').onclick = () => { $('date').value = todayMD(); reportEdited = false
 const autoSkip = () => { try { return new Set(JSON.parse(localStorage.getItem('mishu-auto-skip') || '[]')); } catch { return new Set(); } };
 function autoForget(f) { if (!f || !f.mtime) return; const st = autoSkip(); st.add(`${$('date').value.trim()}|${f.name}|${f.mtime}`);
   try { localStorage.setItem('mishu-auto-skip', JSON.stringify([...st].slice(-500))); } catch {} }
-const AU = { dir: null, machine: '', on: false, timer: null, seen: new Map(), busy: false, last: '' };
+const AU = { dir: null, machine: '', on: false, timer: null, seen: new Map(), early: new Map(), busy: false, last: '' };
 try { const c = JSON.parse(localStorage.getItem('mishu-auto') || '{}'); AU.machine = c.machine || ''; AU.on = !!c.on; } catch {}
 // 文件夹名里认日期：12.15 / 12-15 / 12_15 / 12月15日 / 2026-12-15 / 20261215 / 1215
 function folderMD(name) {
@@ -1505,6 +1568,34 @@ async function walkTpf(h, path, out) {
   }
   return out;
 }
+// 已经读进来的文件，后来挪进（挪出）「提前打印」文件夹：跟着改类型。只改类型，不加新记录。
+// 除了今天的文件夹，也看旁边的「提前打印」和之后日期的文件夹；你手动选过的不动
+async function followEarly(list, md, m) {
+  const side = [], known = new Map(), changed = new Set();
+  machines.forEach(mm => mm.files.forEach(f => { if (!f.error && f.mtime) known.set(f.name + '|' + f.mtime, { f, mm }); }));
+  const names = new Set([...known.keys()].map(k => k.slice(0, k.lastIndexOf('|'))));
+  if (names.size) for await (const [n, h] of AU.dir.entries()) {
+    if (h.kind !== 'directory') continue;
+    const d = folderMD(n), future = isFuture(d, md);
+    if (d !== md && (future || (!d && n.includes('提前')))) { try { await walkTpf(h, n, side); } catch {} }
+  }
+  const where = new Map();
+  for (const [it, inSide] of [...list.map(x => [x, 0]), ...side.map(x => [x, 1])]) {
+    if (!names.has(it.path.split('/').pop())) continue;
+    const file = await it.h.getFile(), key = file.name + '|' + file.lastModified;
+    if (!known.has(key)) continue;
+    let e = earlyDir(it.path);
+    if (!e && inSide) { const d = pureMD(it.path.split('/')[0]); if (isFuture(d, md)) e = { dates: [d], dash: [] }; }
+    if (e || !where.has(key)) where.set(key, e || where.get(key) || null);
+  }
+  for (const [key, e] of where) {
+    const st = e ? '提前 ' + [...e.dates, ...e.dash].join(' ') : '', was = AU.early.get(md + '|' + key);
+    AU.early.set(md + '|' + key, st);
+    const { f, mm } = known.get(key);
+    if (e ? markEarly(f, e, 'dirEarly', 'auto') : was !== st && mm === m && f.dirEarly === 'auto' && f.kind === 'early' && unmarkEarly(f)) changed.add(mm);
+  }
+  return changed;
+}
 function autoState(t, warn) { const b = $('autoBtn'); b.textContent = t; b.style.color = warn ? '#c2410c' : ''; b.style.borderColor = warn ? '#fdba74' : ''; }
 async function autoScan() {
   if (!AU.on || !AU.dir) return;
@@ -1523,6 +1614,7 @@ async function autoScan() {
     if (!folders.length) { autoState(`📂 自动读取：还没有 ${md} 文件夹`); AU.last = `在「${AU.dir.name}」里还没找到 ${md} 的文件夹`; return; }
     const list = []; for (const f of folders) await walkTpf(f.h, f.path, list);
     const fresh = [], here = [], other = new Map(), skipped = [];
+    const changed = await followEarly(list, md, m);
     for (const it of list) {
       const file = await it.h.getFile();
       const key = file.size + ':' + file.lastModified;
@@ -1532,9 +1624,10 @@ async function autoScan() {
       if (owner) { (owner === m ? here : (other.get(owner.name) || other.set(owner.name, []).get(owner.name))).push(file.name); AU.seen.set(it.path, key); continue; }   // 已经有了（同步过来的、或被拖到别的机器）
       if (autoSkip().has(`${md}|${file.name}|${file.lastModified}`)) { skipped.push(file.name); AU.seen.set(it.path, key); continue; }   // 你手动删掉的，不再读回来
       AU.seen.set(it.path, key);
-      file.fullPath = it.path; fresh.push(file);
+      file.fullPath = it.path; file.fromAuto = true; fresh.push(file);
     }
     if (fresh.length) await addFiles(m, fresh);
+    if (changed.size) { reportEdited = false; dedupe(); render(); changed.forEach(x => markDirty(x)); }
     // 记下每个文件的情况，打开设置时给你看
     AU.stats = AU.stats || { here: new Set(), other: new Map(), skipped: new Set() };
     fresh.concat(here.map(n => ({ name: n }))).forEach(f => AU.stats.here.add(f.name));
@@ -1543,6 +1636,7 @@ async function autoScan() {
     const st = AU.stats, lines = [`已找到「${AU.dir.name}」里的 ${folders.map(f => f.path).join('、')}，共 ${list.length} 个 .tpf（${new Date().toTimeString().slice(0, 5)} 检查过，之后每 30 秒自动检查）`];
     if (st.here.size) lines.push(`✓ ${st.here.size} 个在「${AU.machine}」里`);
     for (const [k, v] of st.other) lines.push(`· ${v.size} 个已经在「${k}」里，没有重复加到「${AU.machine}」：${[...v].slice(0, 5).join('、')}${v.size > 5 ? ' 等' : ''}。如果这台电脑其实是「${k}」，把上面的「这台电脑是」改过来`);
+    { const ne = machines.reduce((a, x) => a + x.files.filter(f => f.dirEarly).length, 0); if (ne) lines.push(`· ${ne} 个在「提前打印」文件夹里，算提前打印`); }
     if (st.skipped.size) lines.push(`· ${st.skipped.size} 个是你今天手动删掉的，没有读回来：${[...st.skipped].slice(0, 5).join('、')}${st.skipped.size > 5 ? ' 等' : ''}。要读回来点「重新读取全部」`);
     AU.last = lines.join('\n');
     autoState(`📂 自动读取中 · ${list.length}`);
