@@ -64,11 +64,15 @@
   .card-h .rm:hover { color:var(--warn); }
   details.note summary { cursor:pointer; }
   .grand b { font-size:22px; color:var(--accent); }
+  .tool { display:grid; grid-template-columns:1fr auto; gap:4px 12px; align-items:center; padding:12px 0; border-top:1px solid var(--line); font-size:15px; }
+  .tool span { display:block; color:var(--muted); font-size:13px; margin-top:2px; }
+  .tool p { grid-column:1 / -1; margin:4px 0 0; padding:10px 12px; border-radius:8px; background:#eff6ff; font-size:13.5px; line-height:1.7; white-space:pre-line; }
+  .tool p.bad { background:#fff7ed; color:var(--warn); }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.26-1</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.27-1</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
@@ -90,6 +94,7 @@
       <button id="ftBtn">📁 传文件</button>
       <button id="histBtn">📅 历史</button>
       <button id="autoBtn">📂 自动读取</button>
+      <button id="toolsBtn">🧩 另外两个工具</button>
     </div>
     <span class="grand">合计 <b id="grand">0.00</b> 米</span>
   </div>
@@ -131,6 +136,13 @@
     <span style="display:flex;gap:8px"><button id="autoOff">关闭自动读取</button><button id="autoRe" title="今天手动删掉的记录也重新读回来">重新读取全部</button></span>
     <span style="display:flex;gap:8px"><button id="autoClose">取消</button><button id="autoSave" class="primary">开始自动读取</button></span>
   </div>
+</dialog>
+<dialog id="toolsDlg">
+  <b style="font-size:17px">另外两个工具</b>
+  <p id="toolsNote" style="color:var(--muted);font-size:13px;margin:6px 0 4px;line-height:1.6">在要用的那台电脑上点「安装」。网页看不到电脑上装过没有；装过的再装一次也没关系，只会更新，不会多出一份。</p>
+  <div class="tool" data-tool="layout"><div><b>蒙泰批量排版工具</b><span>自动排版，存 .tpf 和 .prn，查哪些单排过</span></div><button class="primary">安装</button><p hidden></p></div>
+  <div class="tool" data-tool="plugin"><div><b>打印计划插件</b><span>在公司后台统计件数、批量打印和下载，用在 Chrome 或 Edge</span></div><button class="primary">安装</button><p hidden></p></div>
+  <div style="text-align:right;margin-top:14px"><button id="toolsClose">关闭</button></div>
 </dialog>
 <dialog id="histDlg" style="width:min(640px,94vw)">
   <div style="display:flex;justify-content:space-between;align-items:center">
@@ -1003,6 +1015,7 @@ async function pull() {
       let m = machines.find(x => x.name === v.name);
       if (!m) { m = newMachine(v.name); machines.push(m); save(); }
       if ((m.updatedAt || 0) > (v.updatedAt || 0) && m.files.length) continue;   // 本地更新，等上传
+      if (m.updatedAt && m.updatedAt === v.updatedAt && m.files.length) { m.synced = true; continue; }   // 一样的（网页自己更新后接着用），不用换，手动改过的日报也还在
       m.files = v.files || []; m.updatedAt = v.updatedAt; m.synced = true; changed = true;
     }
     if (changed) { reportEdited = false; dedupe(); render(); }
@@ -1692,7 +1705,94 @@ $('permBtn').onclick = async () => {
 };
 setTimeout(permCheck, 2000); setInterval(permCheck, 60000);
 
+// ---------- 另外两个工具：给安装文件（网页不能自己装程序，下载后双击一次） ----------
+const TOOLS = {
+  layout: { file: '安装蒙泰批量排版.bat', url: 'https://raw.githubusercontent.com/MARKYangL/mengtai-batch-layout/main/', then: '装好会自己打开，桌面上也有图标。' },
+  plugin: { file: '安装打印计划插件.bat', url: 'https://raw.githubusercontent.com/MARKYangL/production-plan-helper-release/main/extension/', then: '新电脑还要照窗口里写的，在浏览器里加载一次。' },
+};
+$('toolsBtn').onclick = () => {
+  if (!/Windows/.test(navigator.userAgent)) $('toolsNote').textContent = '这两个工具只能装在 Windows 电脑上，请在那台电脑上打开这个网页再点。';
+  $('toolsDlg').showModal();
+};
+$('toolsClose').onclick = () => $('toolsDlg').close();
+document.querySelectorAll('.tool').forEach(row => { const b = row.querySelector('button'), msg = row.querySelector('p'), it = TOOLS[row.dataset.tool];
+  b.onclick = async () => {
+    b.disabled = true; msg.hidden = false; msg.className = ''; msg.textContent = '正在下载安装文件…';
+    try {
+      const r = await fetch(it.url + encodeURIComponent(it.file), { cache: 'no-store' }), text = r.ok ? await r.text() : '';
+      if (!text.startsWith('@echo off') || !text.includes('# ==== setup ====')) throw new Error();
+      download(it.file, text, 'application/octet-stream');
+      msg.textContent = `1. 浏览器问要不要保留的话，点「保留」。\n2. 打开下载好的「${it.file}」，Windows 问的话点「运行」。\n3. ${it.then}`;
+      b.textContent = '再下载一次'; b.className = '';
+    } catch { msg.className = 'bad'; msg.textContent = '安装文件没下载下来。看看网络，过一会儿再点一次。'; }
+    b.disabled = false;
+  };
+});
+
+// ---------- 自动更新：网页一直开着也会自己换成新版，没人用的时候才换，换完接着用 ----------
+// 每半小时看一次有没有新版。换之前把整页的状态（文件、手动改过的、日报、日期）记在这个标签页里，换完放回去。
+// 选了文件夹、但浏览器只允许了「这一次」的电脑不自动换：重新打开后自动读取会停下来等人点，不如等下次打开网页时再换。
+const UP = { ver: ($('ver').textContent.match(/\d[\d.]*-\d+/) || [''])[0], used: Date.now(), ft: 0, at: Date.now(), next: '', going: false, firm: [] };
+const UP_IDLE = 5 * 60e3, UP_EVERY = 30 * 60e3, UP_FT = 10 * 60e3;
+for (const t of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'dragover', 'drop']) addEventListener(t, () => { UP.used = Date.now(); }, { capture: true, passive: true });
+// 一打开网页、还没点过就能读的文件夹：浏览器是「每次都允许」，换了新版也还能读
+for (const k of ['dir', 'autodir']) idb('readonly', st => st.get(k)).then(async h => { if (h && await h.queryPermission({ mode: k === 'dir' ? 'readwrite' : 'read' }) === 'granted') UP.firm.push(h); }).catch(() => {});
+async function upKeepsFolders() {
+  for (const d of [AU.on && AU.dir, FT.auto.size && FT.dir]) {
+    if (!d) continue;
+    let ok = false; for (const h of UP.firm) if (await h.isSameEntry(d)) ok = true;
+    if (!ok) return false;
+  }
+  return true;
+}
+function upBusy() {
+  const now = Date.now();
+  if (FT.jobs.size || FT.retry || FT.files.length || FT.pending.size) UP.ft = now;   // 传文件断了会自己重连，刚传过的也等一等
+  return now - UP.used < UP_IDLE || now - UP.ft < UP_FT || !!DRAG || !!document.querySelector('dialog[open]') || SY.busy.size > 0 || AU.busy;
+}
+async function upLook() {
+  const r = await fetch(location.pathname, { cache: 'reload' });   // 顺便放进浏览器缓存，等下换的时候断网也不怕
+  const text = r.ok ? await r.text() : '', v = (text.match(/id="ver"[^>]*>版本 (\d[\d.]*-\d+)</) || [])[1] || '';
+  if (!v || v === UP.ver || !/<\/html>\s*$/.test(text)) return '';
+  let tried = {}; try { tried = JSON.parse(sessionStorage.getItem('mishu-up-tried') || '{}'); } catch {}
+  return tried.v === v && Date.now() - tried.t < 6 * 3600e3 ? '' : v;   // 换过一次没换成的，过几小时再试
+}
+function upSave() {
+  const box = $('ftBox').style.display !== 'none' ? { text: $('ftBoxText').textContent, stat: $('ftBoxStat').textContent } : null;
+  sessionStorage.setItem('mishu-resume', JSON.stringify({ t: Date.now(), from: UP.ver, machines, nextId, date: $('date').value, tIn: $('tIn').value, tOut: $('tOut').value, timesAt: SY.timesAt || 0,
+    report: reportEdited ? $('report').value : null, seen: [...AU.seen], early: [...AU.early], box, y: scrollY }));
+  sessionStorage.setItem('mishu-up-tried', JSON.stringify({ v: UP.next, t: Date.now() }));
+}
+function upResume() {
+  let s = null;
+  try { s = JSON.parse(sessionStorage.getItem('mishu-resume') || 'null'); sessionStorage.removeItem('mishu-resume'); } catch {}
+  if (!s || Date.now() - s.t > 12 * 3600e3 || !Array.isArray(s.machines)) return;
+  machines = s.machines; nextId = s.nextId; $('date').value = s.date; $('tIn').value = s.tIn; $('tOut').value = s.tOut; SY.timesAt = s.timesAt;
+  if (s.report != null) { reportEdited = true; $('report').value = s.report; }
+  AU.seen = new Map(s.seen); AU.early = new Map(s.early);
+  if (s.box) prog(s.box.text, 1, s.box.stat);
+  setTimeout(() => scrollTo(0, s.y), 0);
+  if (s.from !== UP.ver) { const old = $('ver').textContent; $('ver').textContent = old + ' · 自动更新好了'; setTimeout(() => { $('ver').textContent = old; }, 10 * 60e3); }
+}
+async function upTick() {
+  if (UP.going || !/^https?:$/.test(location.protocol) || upBusy()) return;
+  UP.going = true;
+  try {
+    // 看到新版但当时在忙的，换之前重新下载一遍，免得换的时候断网
+    if (Date.now() - UP.at < (UP.next ? 5 * 60e3 : UP_EVERY) || !await upKeepsFolders()) return;
+    UP.at = Date.now(); UP.next = await upLook().catch(() => '');
+    if (!UP.next) return;
+    // 先不收新的传文件消息，等手上的处理完，再看一眼真的没事
+    ftStop(); await sleep(7000);
+    if (upBusy()) { if (SY.key) ftStart(); return; }
+    try { upSave(); } catch { UP.next = ''; if (SY.key) ftStart(); return; }   // 记不下来就不换
+    location.replace(location.href.split('#')[0]);
+  } finally { UP.going = false; }
+}
+setInterval(upTick, 60e3);
+
 load();
+upResume();
 render();
 startSync();
 </script>
