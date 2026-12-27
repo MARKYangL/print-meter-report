@@ -68,17 +68,67 @@
   .tool span { display:block; color:var(--muted); font-size:13px; margin-top:2px; }
   .tool p { grid-column:1 / -1; margin:4px 0 0; padding:10px 12px; border-radius:8px; background:#eff6ff; font-size:13.5px; line-height:1.7; white-space:pre-line; }
   .tool p.bad { background:#fff7ed; color:var(--warn); }
+  /* 传文件的进度框。会动的部分只用 transform / opacity（交给显卡，老电脑也不卡）；网页在后台时浏览器自己会停掉 */
+  #ftBox { position:fixed; right:0; bottom:0; z-index:50; width:min(452px, 100vw); max-height:min(80vh, 100vh); padding:16px; overflow:auto; display:flex; flex-direction:column; gap:10px; pointer-events:none; }   /* 四周留白给阴影，留白处点得到下面的网页 */
+  #ftBox > * { pointer-events:auto; }
+  .fx { flex:none; color:#eaf2ff; background:linear-gradient(155deg,#0b1230,#0a0f22 60%,#120b2c); border:1px solid #2f4d8f; border-radius:14px; padding:12px 14px; box-shadow:0 8px 28px rgba(8,14,40,.38); font-size:14px; line-height:1.55; }
+  .fx-h { display:flex; align-items:flex-start; gap:10px; }
+  .fx-t { flex:1; font-weight:600; overflow-wrap:anywhere; }
+  .fx button { flex:none; padding:2px 10px; font-size:13px; color:#cfe0ff; background:rgba(120,165,255,.12); border-color:#3a5597; }
+  .fx button:hover { background:rgba(120,165,255,.26); }
+  .fx-n { display:flex; align-items:baseline; gap:4px 14px; flex-wrap:wrap; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .fx-p { font-size:34px; line-height:1.2; font-weight:700; color:#fff; text-shadow:0 0 14px rgba(70,190,255,.75); }
+  .fx-p i { font-style:normal; font-size:17px; margin-left:2px; color:#8fd8ff; }
+  .fx-sp { font-size:17px; font-weight:600; color:#8fe9ff; }
+  .fx-lf { margin-left:auto; color:#c9d8f7; }
+  .fx-bar { position:relative; height:20px; margin:8px 0 7px; }
+  .fx-bar::before { content:""; position:absolute; inset:0; border-radius:10px; box-shadow:0 0 18px 1px rgba(76,140,255,.85); animation:fxGlow 2.2s ease-in-out infinite; }
+  .fx-tube { position:absolute; inset:0; border-radius:10px; overflow:hidden; background:#050816; border:1px solid #3b62b8; }
+  .fx-tube::before { content:""; position:absolute; inset:0 -120px 0 0; background:radial-gradient(circle,#9fd4ff 0 1px,transparent 1.6px) 0 -3px / 40px 14px, radial-gradient(circle,#7a6cff 0 1px,transparent 1.6px) 17px 4px / 60px 11px; opacity:.75; animation:fxStars 2.6s linear infinite; }
+  .fx-fill { position:absolute; inset:0; overflow:hidden; border-radius:0 9px 9px 0; transform:translateX(-100%); transition:transform .4s linear; }
+  .fx-fill::before { content:""; position:absolute; top:0; bottom:0; left:0; width:200%; background:linear-gradient(90deg,#12d8ff,#2f7bff 13%,#7a4dff 26%,#ff3fd0 37%,#7a4dff 45%,#12d8ff 50%,#2f7bff 63%,#7a4dff 76%,#ff3fd0 87%,#7a4dff 95%,#12d8ff); animation:fxFlow 3.4s linear infinite; }
+  .fx-fill::after { content:""; position:absolute; top:0; bottom:0; left:0; width:100%; background:linear-gradient(90deg,transparent 30%,rgba(255,255,255,.8) 50%,transparent 58%); animation:fxSweep 2.1s cubic-bezier(.45,0,.7,1) infinite; }
+  .fx-fill i { position:absolute; top:0; bottom:0; right:0; width:26px; z-index:1; background:linear-gradient(90deg,transparent,rgba(255,255,255,.95)); animation:fxHead .9s ease-in-out infinite; }
+  .fx-scan { display:none; position:absolute; top:0; bottom:0; left:0; width:38%; background:linear-gradient(90deg,transparent,rgba(47,123,255,.7) 45%,#9ff1ff 92%,transparent); animation:fxScan 1.9s ease-in-out infinite; }
+  .fx[data-k=wait] .fx-fill { display:none; }
+  .fx[data-k=wait] .fx-scan { display:block; }
+  .fx-am { color:#a9bde6; font-size:13px; font-variant-numeric:tabular-nums; }
+  .fx-info { margin-top:7px; }
+  .fx-info:empty { display:none; }
+  .fx-info div { display:flex; gap:10px; }
+  .fx-info span { flex:none; min-width:4em; color:#9db3e0; }
+  .fx-info b { font-weight:400; overflow-wrap:anywhere; white-space:pre-line; }
+  .fx-files summary { cursor:pointer; color:#8fd8ff; font-size:13px; margin-top:6px; }
+  .fx-files div { max-height:180px; overflow:auto; margin-top:4px; padding:8px 10px; border-radius:8px; background:rgba(0,0,0,.35); font-size:12.5px; white-space:pre-line; overflow-wrap:anywhere; }
+  .fx[data-k=ok] { border-color:#2bbf8a; }
+  .fx[data-k=ok] .fx-t { color:#9ff5d0; }
+  .fx[data-k=bad] { border-color:#f59e0b; }
+  .fx[data-k=bad] .fx-t { color:#ffd591; }
+  .fx[data-k=ok] .fx-live, .fx[data-k=bad] .fx-live, .fx[data-k=note] .fx-live, .fx[data-fold] .fx-info, .fx[data-fold] .fx-files { display:none; }
+  .fx[data-k=ok] .fx-t, .fx[data-k=bad] .fx-t { cursor:pointer; }
+  .fx-all { align-self:flex-end; flex:none; font-size:13px; padding:4px 12px; }
+  @keyframes fxFlow { from { transform:translateX(-50%); } to { transform:none; } }
+  @keyframes fxSweep { from { transform:translateX(-75%); } to { transform:translateX(75%); } }
+  @keyframes fxHead { 50% { opacity:.45; } }
+  @keyframes fxGlow { 50% { opacity:.35; } }
+  @keyframes fxStars { from { transform:translateX(-120px); } to { transform:none; } }
+  @keyframes fxScan { from { transform:translateX(-100%); } to { transform:translateX(265%); } }
+  @media (prefers-reduced-motion: reduce) { .fx *, .fx *::before, .fx *::after { animation:none !important; transition:none !important; } .fx-fill::after { display:none; } .fx-scan { left:31%; } }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.27-1</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.27-2</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
     浏览器重启后，要你点一下才能继续<span id="permWhat"></span>。
     <button id="permBtn" class="primary" style="margin-left:8px">点这里恢复</button>
     <div style="font-size:13px;margin-top:4px">弹出提示时选「<b>每次访问时都允许</b>」，以后重启电脑也不用再点了。</div>
+  </div>
+  <div id="sleepWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#fff7ed;border:1px solid #fdba74;color:#9a3412">
+    浏览器为了省内存，刚才把这个网页停掉过，停掉时收不到文件。在浏览器设置的「性能」里，把这个网址加进不休眠的网站名单，以后就不会停了。
+    <button id="sleepOk" style="margin-left:8px">知道了</button>
   </div>
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
   <div class="bar">
@@ -155,7 +205,7 @@
 </dialog>
 <dialog id="ftDlg">
   <b style="font-size:17px">传文件给同组的电脑</b>
-  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">两台电脑在同一个局域网里直接传，不经过网上，不限大小。对方电脑开着这个网页就行，最小化、放在后台都可以（在后台时可能要等几十秒才开始）。</p>
+  <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">两台电脑在同一个局域网里直接传，不经过网上，不限大小。对方电脑开着这个网页就行，最小化、被别的窗口挡住都会自己开始收，不用去点。</p>
   <label style="font-size:14px">这台电脑叫 <input id="ftName" type="text" style="width:140px"></label>
   <div style="margin:12px 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center"><b>发给</b><button id="ftRefresh" style="padding:3px 10px;font-size:13px">刷新</button></div>
   <div id="ftPeers"></div>
@@ -175,12 +225,11 @@
   <label style="font-size:14px;display:flex;gap:6px;align-items:center;margin-top:10px"><input type="checkbox" id="ftAuto" checked> <span id="ftAutoText"></span></label>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button id="ftNo">拒绝</button><button id="ftYes" class="primary">接受</button></div>
 </dialog>
-<div id="ftBox" style="display:none;position:fixed;right:16px;bottom:16px;width:min(380px,90vw);background:var(--card,#fff);border:1px solid #d0d5dc;border-radius:10px;padding:12px 40px 12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);z-index:50">
-  <button id="ftStop" title="取消" style="position:absolute;right:8px;top:8px;padding:2px 8px;font-size:13px">取消</button>
-  <div id="ftBoxText" style="font-size:14px;white-space:pre-line;max-height:40vh;overflow:auto"></div>
-  <div id="ftBoxStat" style="font-size:20px;font-weight:600;margin-top:6px;display:none"></div>
-  <div style="height:6px;background:#e5e8ec;border-radius:3px;margin-top:8px;overflow:hidden"><div id="ftBar" style="height:100%;width:0;background:#2563eb;transition:width .3s"></div></div>
-</div>
+<div id="ftBox" style="display:none"><button class="fx-all" id="ftAllX" hidden>全部关闭</button></div>
+<template id="fxTpl"><section class="fx"><div class="fx-h"><span class="fx-t"></span><button class="fx-x"></button></div>
+  <div class="fx-live"><div class="fx-n"><b class="fx-p"></b><span class="fx-sp"></span><span class="fx-lf"></span></div>
+    <div class="fx-bar"><div class="fx-tube"><div class="fx-fill"><i></i></div><div class="fx-scan"></div></div></div><div class="fx-am"></div></div>
+  <div class="fx-info"></div><details class="fx-files"><summary>看全部文件</summary><div></div></details></section></template>
 <dialog id="syncDlg">
   <b style="font-size:17px">两台电脑自动同步</b>
   <p style="color:var(--muted);font-size:13px;margin:6px 0 10px;line-height:1.6">输入同一个组密码的电脑在一组，数据自动同步；不同密码的组互相看不到（数据按组密码加密）。</p>
@@ -1065,7 +1114,7 @@ async function startSync() {
   SY.poll = setInterval(() => { if (!document.hidden) pull(); }, 20000);
   ftStart();
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.cfg) { pull(); if (SY.key) checkInbox(); } if (!document.hidden) { clearInterval(FT.blink); document.title = FT.title || document.title; } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.cfg) { pull(); if (SY.key) checkInbox(); } if (!document.hidden) { BG.clear(FT.blink); document.title = FT.title || document.title; } });
 function openSync(pre) {
   const c = pre || SY.cfg || {};
   $('syncRepo').value = c.repo || 'MARKYangL/print-meter-data';
@@ -1121,6 +1170,23 @@ $('syncSave').onclick = async () => {
   } catch (e) { msg.style.color = '#c2410c'; msg.textContent = '连接失败：' + e.message; }
 };
 
+// ---------- 不会变慢的定时 ----------
+// 网页最小化、被别的窗口挡住满 5 分钟后，浏览器把网页自己的定时放慢到每分钟一次，传文件要点一下网页才有反应就是这个原因。
+// 后台线程（Worker）里的定时不会被放慢，所以让它来计时、到点叫一声。开不了后台线程时退回普通定时。
+const BG = (() => {
+  const jobs = new Map(); let n = 0, w = null;
+  const fire = id => { const j = jobs.get(id); if (!j) return; if (!j.every) jobs.delete(id); j.fn(); };
+  const arm = (id, j) => { if (w) w.postMessage([id, j.ms, j.every]); else j.t = j.every ? setInterval(fire, j.ms, id) : setTimeout(fire, j.ms, id); };
+  const add = (fn, ms, every) => { const id = ++n, j = { fn, ms, every }; jobs.set(id, j); arm(id, j); return id; };
+  try {
+    w = new Worker(URL.createObjectURL(new Blob(['const t={};onmessage=e=>{const[i,ms,r]=e.data;if(ms<0){clearTimeout(t[i]);clearInterval(t[i]);delete t[i]}else t[i]=r?setInterval(()=>postMessage(i),ms):setTimeout(()=>{delete t[i];postMessage(i)},ms)}'], { type: 'text/javascript' })));
+    w.onmessage = e => fire(e.data);
+    w.onerror = () => { if (w) { w = null; jobs.forEach((j, id) => arm(id, j)); } };
+  } catch { w = null; }
+  return { after: (fn, ms) => add(fn, ms, false), every: (fn, ms) => add(fn, ms, true),
+    clear(id) { const j = jobs.get(id); if (!j) return; jobs.delete(id); if (j.t) { clearTimeout(j.t); clearInterval(j.t); } else if (w) w.postMessage([id, -1]); } };
+})();
+
 // ---------- 传文件：同组电脑之间局域网直传（GitHub 只用来互相打招呼） ----------
 const FT = { id: '', name: '', peers: [], timer: null, presT: null, etag: '', seen: new Set(), pending: new Map(), files: [], busy: false };
 try { FT.id = localStorage.getItem('mishu-dev-id') || ''; FT.name = localStorage.getItem('mishu-dev-name') || ''; } catch {}
@@ -1134,10 +1200,9 @@ function rate(done, total, st) {
   // 用最近 5 秒的速度估算
   const now = Date.now(); st.s = st.s || []; st.s.push([now, done]); while (st.s.length > 2 && now - st.s[1][0] > 5000) st.s.shift();
   const [t1, d1] = st.s[0], sp = now - t1 > 300 ? (done - d1) / ((now - t1) / 1000) : 0;
-  if (!sp) return `${Math.floor(done / total * 100)}%`;
-  return `${human(sp)}/秒　${Math.floor(done / total * 100)}%　还要约 ${dur((total - done) / Math.max(1, sp))}`;
+  return sp ? { speed: human(sp) + '/秒', left: done < total ? '还要约 ' + dur((total - done) / Math.max(1, sp)) : '' } : { speed: '', left: '' };
 }
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const sleep = ms => new Promise(r => BG.after(r, ms));
 
 // GitHub 同一时间只能写一笔，几台电脑同时写会返回 409：本机的写操作排队，遇到 409 等一下再试
 let ghQ = Promise.resolve();
@@ -1177,32 +1242,45 @@ async function loadPeers() {
   FT.peers = out.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
   return FT.peers;
 }
-async function send(to, msg) { await ghPut(P('inbox', to, 'm' + Date.now() + Math.random().toString(36).slice(2, 6) + '.json'), msg, 'msg'); }
-// 收件箱：每 6 秒看一次（没变化时 GitHub 返回 304，不占额度）
+async function send(to, msg) {   // 文件名每次都是新的，不用先查有没有，直接写
+  const path = P('inbox', to, 'm' + Date.now() + Math.random().toString(36).slice(2, 6) + '.json'), content = b64e(await seal(msg));
+  await ghWrite(() => gh(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'msg', content }) }));
+}
+// 收件箱：平时每 4 秒看一次，正等对方回话时每 2 秒看一次（没变化时 GitHub 返回 304，不占额度）
 async function checkInbox() {
-  if (!SY.key) return;
-  const r = await fetch(`https://api.github.com/repos/${SY.cfg.repo}/${P('inbox', FT.id)}`, { cache: 'no-store',
-    headers: { Authorization: `Bearer ${SY.cfg.token}`, Accept: 'application/vnd.github+json', ...(FT.etag ? { 'If-None-Match': FT.etag } : {}) } }).catch(() => null);
-  if (!r || r.status === 304 || r.status === 404 || !r.ok) return;
-  FT.etag = r.headers.get('ETag') || '';
-  for (const it of await r.json()) {
-    if (it.name[0] === '_' || FT.seen.has(it.sha)) continue; FT.seen.add(it.sha);
-    let m = null;
-    try { const d = await gh(P('inbox', FT.id, it.name)); m = await unseal(b64d(d.content)); } catch {}
-    ghDel(P('inbox', FT.id, it.name), it.sha);
-    if (!m || Date.now() - (m.t || 0) > 10 * 60e3) continue;
-    if (m.type === 'offer') onOffer(m);
-    else if (m.type === 'cancel') onCancel(m);
-    else if (FT.pending.has(m.id)) FT.pending.get(m.id)(m);
-  }
+  if (!SY.key || Date.now() < (FT.rest || 0) || Date.now() - (FT.looking || 0) < 30e3) return;   // 上一次还没看完就不重复看；断网卡住的 30 秒后不等它
+  const mine = FT.looking = Date.now();
+  try {
+    const r = await fetch(`https://api.github.com/repos/${SY.cfg.repo}/${P('inbox', FT.id)}`, { cache: 'no-store',
+      headers: { Authorization: `Bearer ${SY.cfg.token}`, Accept: 'application/vnd.github+json', ...(FT.etag ? { 'If-None-Match': FT.etag } : {}) } }).catch(() => null);
+    if (r && (r.status === 403 || r.status === 429)) FT.rest = Date.now() + 60e3;   // GitHub 嫌太频繁：歇一分钟
+    if (!r || r.status === 304 || r.status === 404 || !r.ok) return;
+    FT.etag = r.headers.get('ETag') || '';
+    for (const it of await r.json()) {
+      if (it.name[0] === '_' || FT.seen.has(it.sha)) continue; FT.seen.add(it.sha);
+      let d; try { d = await gh(P('inbox', FT.id, it.name)); } catch { FT.seen.delete(it.sha); FT.etag = ''; continue; }   // 网络断了一下，没读到：下次再读，别当成没这回事
+      if (!d) continue;
+      let m = null; try { m = await unseal(b64d(d.content)); } catch {}
+      ghDel(P('inbox', FT.id, it.name), it.sha);
+      if (!m || Date.now() - (m.t || 0) > 10 * 60e3) continue;
+      if (m.type === 'offer') onOffer(m);
+      else if (m.type === 'cancel') onCancel(m);
+      else if (FT.pending.has(m.id)) FT.pending.get(m.id)(m);
+    }
+  } finally { if (FT.looking === mine) FT.looking = 0; }
 }
 function ftStart() {
   ftStop(); if (!SY.key) return;
-  announce(); FT.presT = setInterval(announce, 4 * 60e3);
-  // 网页在后台、最小化也一直检查（没有新消息时 GitHub 回 304，不占次数）
-  checkInbox(); FT.timer = setInterval(checkInbox, 6000);
+  announce(); FT.presT = BG.every(announce, 4 * 60e3);
+  // 网页在后台、最小化也一直检查
+  checkInbox(); let n = 0; FT.timer = BG.every(() => { if (FT.pending.size || ++n % 2 === 0) checkInbox(); }, 2000);
+  // 占着一把「锁」：Edge 的「睡眠标签页」不会让占着锁的网页睡着
+  if (!FT.lock && navigator.locks) { FT.lock = true; navigator.locks.request('mishu-ft-' + FT.id, { mode: 'shared' }, () => new Promise(() => {})).catch(() => {}); }
 }
-function ftStop() { clearInterval(FT.timer); clearInterval(FT.presT); }
+function ftStop() { BG.clear(FT.timer); BG.clear(FT.presT); }
+for (const t of ['focus', 'online', 'pageshow']) addEventListener(t, () => checkInbox());
+if (document.wasDiscarded && SY.cfg) $('sleepWarn').style.display = '';
+$('sleepOk').onclick = () => { $('sleepWarn').style.display = 'none'; };
 
 // 等 ICE 收集完（局域网很快），一次性交换
 async function gathered(pc) {
@@ -1210,69 +1288,132 @@ async function gathered(pc) {
   await Promise.race([new Promise(r => pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && r())), sleep(4000)]);
 }
 function waitReply(id, ms) {
-  return new Promise((res, rej) => { const t = setTimeout(() => { FT.pending.delete(id); rej(new Error('对方没有回应（对方电脑要打开这个网页）')); }, ms);
-    FT.pending.set(id, m => { clearTimeout(t); FT.pending.delete(id); res(m); }); });
+  return new Promise((res, rej) => { const t = BG.after(() => { FT.pending.delete(id); rej(new Error('对方没有回应（对方电脑要打开这个网页）')); }, ms);
+    FT.pending.set(id, m => { BG.clear(t); FT.pending.delete(id); res(m); }); });
 }
 
-// 进度框
-function prog(text, frac, stat) {
-  const b = $('ftBox'); b.style.display = text ? '' : 'none'; if (!text) return;
-  $('ftBoxStat').style.display = stat ? '' : 'none'; $('ftBoxStat').textContent = stat || '';
-  $('ftStop').textContent = (FT.jobs && FT.jobs.size) || FT.retry ? '取消' : '关闭';
-  $('ftBoxText').textContent = text; $('ftBar').style.width = Math.round((frac || 0) * 100) + '%';
+// 进度框：每次传输一张卡片。正在传的显示进度；传完的结果一直留着，等你自己关（网页自己更新、刷新后也还在）
+// k: wait 等着 / run 在传 / ok 核对无误 / bad 有问题 / note 提一句，过几秒自己消失
+FT.cards = new Map();
+const FX_FILES = 300;   // 一张卡片最多列这么多文件名
+function card(id, up) {
+  let c = FT.cards.get(id);
+  if (!c) {
+    const el = $('fxTpl').content.firstElementChild.cloneNode(true);
+    c = { id, el, q: s => el.querySelector(s) }; FT.cards.set(id, c);
+    c.q('.fx-x').onclick = () => { if (c.stop) c.stop(); else uncard(id); };
+    c.q('.fx-t').onclick = () => { if (c.k === 'ok' || c.k === 'bad') { c.fold = !c.fold; draw(c); keepCards(); } };
+  }
+  const was = c.k; BG.clear(c.t);
+  Object.assign(c, { stop: null, pct: null, speed: '', left: '', amount: '', info: [], files: [], more: 0 }, up);
+  if (was !== c.k && c.k !== 'note' && (was === undefined || c.k === 'ok' || c.k === 'bad')) {   // 新的排最上面，以前核对无误的收成一行
+    $('ftBox').prepend(c.el); c.fold = false;
+    FT.cards.forEach(x => { if (x !== c && x.k === 'ok' && !x.fold) { x.fold = true; draw(x); } });
+  } else if (was === undefined) $('ftBox').prepend(c.el);
+  if (c.k === 'note') c.t = BG.after(() => uncard(id), 6000);
+  draw(c);
+  if (c.k === 'ok' || c.k === 'bad' || was === 'ok' || was === 'bad') keepCards();
 }
+function draw(c) {
+  const el = c.el, done = c.k === 'ok' || c.k === 'bad'; el.dataset.k = c.k;
+  if (c.fold) el.dataset.fold = 1; else delete el.dataset.fold;
+  c.q('.fx-t').textContent = (done ? (c.fold ? '▸ ' : '▾ ') : '') + c.title;
+  c.q('.fx-x').textContent = c.stop ? '取消' : '关闭';
+  if (!done) {
+    c.q('.fx-n').style.display = c.k === 'run' ? '' : 'none';
+    if (c.k === 'run') {
+      c.q('.fx-p').innerHTML = Math.floor(c.pct * 100) + '<i>%</i>';
+      c.q('.fx-fill').style.transform = `translateX(${(Math.min(1, c.pct) * 100 - 100).toFixed(2)}%)`;
+    }
+    c.q('.fx-sp').textContent = c.speed; c.q('.fx-lf').textContent = c.left;
+  }
+  c.q('.fx-am').textContent = c.amount;
+  c.q('.fx-info').innerHTML = c.info.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+  c.q('.fx-files').style.display = c.files.length ? '' : 'none';
+  c.q('.fx-files').querySelector('div').textContent = c.files.map(([p, n]) => p + '　' + human(n)).join('\n') + (c.more ? `\n… 还有 ${c.more} 个` : '');
+  const all = [...FT.cards.values()]; $('ftBox').style.display = all.length ? '' : 'none';
+  $('ftAllX').hidden = all.filter(x => x.k === 'ok' || x.k === 'bad').length < 2;
+}
+function uncard(id) {
+  const c = FT.cards.get(id); if (!c) return;
+  BG.clear(c.t); c.el.remove(); FT.cards.delete(id); keepCards();
+  const left = [...FT.cards.values()]; if (left.length) draw(left[0]); else $('ftBox').style.display = 'none';
+}
+$('ftAllX').onclick = () => { for (const c of [...FT.cards.values()]) if (c.k === 'ok' || c.k === 'bad') uncard(c.id); };
+// 结果记在这个标签页里；最多留最近 40 张
+function keepCards() {
+  const done = [...FT.cards.values()].filter(c => c.k === 'ok' || c.k === 'bad').sort((a, b) => a.at - b.at);
+  while (done.length > 40) { const c = done.shift(); c.el.remove(); FT.cards.delete(c.id); }
+  try { sessionStorage.setItem('mishu-ft-cards', JSON.stringify(done.map(({ id, k, title, info, files, more, fold, at }) => ({ id, k, title, info, files, more, fold, at })))); } catch {}
+}
+function loadCards() {
+  let l = []; try { l = JSON.parse(sessionStorage.getItem('mishu-ft-cards') || '[]'); } catch {}
+  for (const x of l) { card(x.id, x); FT.cards.get(x.id).fold = x.fold; draw(FT.cards.get(x.id)); }
+  keepCards();
+}
+const clock = () => new Date().toTimeString().slice(0, 8);
+const tops = paths => { const t = [...new Set(paths.map(p => p.split('/')[0]))]; return t.slice(0, 6).join('、') + (t.length > 6 ? ` 等 ${t.length} 项` : ''); };
+const missText = miss => miss.slice(0, 50).map(x => `${x.path}：${x.why}`).join('\n') + (miss.length > 50 ? `\n… 等 ${miss.length} 个` : '');
+const nameText = l => l.slice(0, 20).map(([a, b]) => `${a} → ${b}`).join('\n') + (l.length > 20 ? `\n… 等 ${l.length} 个` : '');
 
 // 一次传输：可以取消；对方刷新/关网页/没反应时自动停下
 FT.jobs = new Set();
 function mkJob(pc) {
   let rej; const j = { pc, done: false, dead: new Promise((_, r) => rej = r), last: Date.now(), onAbort: null,
-    abort(msg) { if (j.done) return; j.done = true; FT.jobs.delete(j); try { j.onAbort && j.onAbort(msg); } catch {} setTimeout(() => { try { pc.close(); } catch {} }, 300); rej(new Error(msg)); },
-    finish() { j.done = true; FT.jobs.delete(j); } };
+    abort(msg) { if (j.done) return; j.done = true; FT.jobs.delete(j); try { j.onAbort && j.onAbort(msg); } catch {} BG.after(() => { try { pc.close(); } catch {} }, 300); BG.clear(j.watch); UP.ft = Date.now(); rej(new Error(msg)); },
+    finish() { j.done = true; FT.jobs.delete(j); BG.clear(j.watch); UP.ft = Date.now(); } };
   j.dead.catch(() => {}); FT.jobs.add(j);
   pc.addEventListener('connectionstatechange', () => {
     if (pc.connectionState === 'connected') j.wasUp = true;
     if (pc.connectionState === 'failed') j.abort('连接断开了');
     // Wi-Fi 抖一下会短暂「断开」又自己恢复：等 20 秒还没恢复才算断
-    if (pc.connectionState === 'disconnected') setTimeout(() => pc.connectionState !== 'connected' && j.abort('连接断开了'), 20000);
+    if (pc.connectionState === 'disconnected') BG.after(() => pc.connectionState !== 'connected' && j.abort('连接断开了'), 20000);
   });
-  j.watch = setInterval(() => { if (j.done) return clearInterval(j.watch); if (j.active && Date.now() - j.last > 30000) j.abort('对方 30 秒没反应，已停止（可能刷新了网页）'); }, 2000);
+  j.watch = BG.every(() => { if (j.active && Date.now() - j.last > 30000) j.abort('对方 30 秒没反应，已停止（可能刷新了网页）'); }, 2000);
   return j;
 }
 const race = (j, p) => Promise.race([p, j.dead]);
-$('ftStop').onclick = () => { if (FT.retry) { clearTimeout(FT.retry); FT.retry = null; prog('已取消发送', 0); setTimeout(() => prog(''), 5000); return; } if (FT.jobs.size) [...FT.jobs].forEach(j => j.abort('已取消')); else prog(''); };
 function onCancel(m) {
-  if (FT.inOffer === m.id && $('ftIn').open) { $('ftIn').close(); prog('对方取消了发送', 0); setTimeout(() => prog(''), 6000); }
+  if (FT.inOffer === m.id && $('ftIn').open) { $('ftIn').close(); card(m.id, { k: 'note', title: '对方取消了发送' }); }
+  for (const j of FT.jobs) if (j.mid === m.id) return j.abort('对方取消了');
+  for (const [root, r] of FT.accepted) if (r.mid === m.id && r.t) { BG.clear(r.t); r.t = 0; r.over('对方取消了'); }   // 断了正等着接上，对方不发了
 }
 
 // ---- 发送
 // 断了会自动重连，只补传对方还没收完的文件（最多重试 5 次）
+FT.retry = new Map();   // 卡片 → 等着重连的定时
 async function sendFiles(peer, files, rs0) {
-  const id = 'x' + Date.now(), root = rs0 ? rs0.root : id, attempt = rs0 ? rs0.attempt : 0;
-  const allCount = rs0 ? rs0.allCount : files.length, doneBefore = rs0 ? rs0.doneBefore : 0;
-  const total = files.reduce((s, f) => s + f.file.size, 0);
-  const confirmed = new Set();
+  const id = 'x' + Date.now() + Math.random().toString(36).slice(2, 5), root = rs0 ? rs0.root : id, attempt = rs0 ? rs0.attempt : 0;
+  const all = rs0 ? rs0.all : files, allCount = all.length, doneBefore = allCount - files.length, began = rs0 ? rs0.began : { t: 0 };
+  const sum = l => l.reduce((s, f) => s + f.file.size, 0), total = sum(files), totalAll = sum(all), before = totalAll - total;
+  const confirmed = new Set(), to = `「${peer.name}」`;
   try { localStorage.setItem('mishu-ft-last', peer.id); } catch {}
   const pc = new RTCPeerConnection(ICE);
   const ch = pc.createDataChannel('files', { ordered: true });
   ch.binaryType = 'arraybuffer'; ch.bufferedAmountLowThreshold = 2 << 20; let ui = 0;
   const j = mkJob(pc); let asked = false;
-  j.onAbort = () => { clearInterval(ui); if (ch.readyState === 'open') try { ch.send(JSON.stringify({ t: 'cancel' })); } catch {} else if (asked) send(peer.id, { type: 'cancel', id, t: Date.now() }).catch(() => {}); };
+  const stop = () => j.abort('已取消');
+  const tellCancel = () => { send(peer.id, { type: 'cancel', id, t: Date.now() }).catch(() => {}); };
+  j.onAbort = msg => { BG.clear(ui); if (ch.readyState === 'open') try { ch.send(JSON.stringify({ t: 'cancel' })); } catch {}
+    if (asked || msg === '已取消') tellCancel(); };   // 直连里排着很多没发完的数据时，这句会排在后面送不到，所以自己取消的也走收件箱说一声
   try {
+    card(root, { k: 'wait', stop, title: rs0 ? `正在重新连接${to}，接着传剩下的 ${files.length} 个文件…` : `等待${to}接收…`, amount: `${files.length} 个文件，${human(total)}` });
     await pc.setLocalDescription(await pc.createOffer()); await gathered(pc);
-    prog(rs0 ? `正在重新连接「${peer.name}」，接着传剩下的 ${files.length} 个文件…` : `等待「${peer.name}」接受…`, 0);
-    await send(peer.id, { type: 'offer', id, resumeOf: rs0 ? root : undefined, allCount, doneBefore, from: FT.id, fromName: FT.name, sdp: pc.localDescription.sdp, t: Date.now(),
-      count: files.length, total, top: [...new Set(files.map(f => f.path.split('/')[0]))].slice(0, 6) });
     asked = true;
+    await race(j, send(peer.id, { type: 'offer', id, resumeOf: rs0 ? root : undefined, allCount, doneBefore, totalAll, before, from: FT.id, fromName: FT.name, sdp: pc.localDescription.sdp, t: Date.now(),
+      count: files.length, total, top: [...new Set(files.map(f => f.path.split('/')[0]))].slice(0, 6) }));
     const ans = await race(j, waitReply(id, 5 * 60e3)); asked = false;
-    if (ans.type !== 'answer') throw new Error(`「${peer.name}」拒绝了`);
+    if (ans.type !== 'answer') throw new Error(`${to}拒绝了`);
     await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
     await race(j, Promise.race([new Promise(r => ch.onopen = r), sleep(20000).then(() => { throw new Error('两台电脑连不上：要在同一个局域网（同一个路由器）里'); })]));
-    j.active = true; j.last = Date.now();
-    let sent = 0, recv = 0, okRes, miss = []; const t0 = Date.now(), rs = {};
+    j.active = true; j.last = Date.now(); began.t = began.t || Date.now();
+    let recv = 0, okRes, fin = {}; const rs = {};
     const okP = new Promise(r => okRes = r);
-    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); j.last = Date.now(); if (c.t === 'fileok') confirmed.add(c.path); else if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; miss = c.miss || []; okRes(); } else if (c.t === 'cancel') j.abort(c.why && c.why !== '已取消' ? '对方没存成功：' + c.why : '对方取消了'); };
-    ui = setInterval(() => { const d = recv;
-      prog(`正在发给「${peer.name}」：${human(d)} / ${human(total)}${rs0 ? `（断线后接着传，已完成 ${doneBefore} / ${allCount} 个文件）` : ''}`, d / total, rate(d, total, rs)); }, 400);
+    ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); j.last = Date.now(); if (c.t === 'fileok') confirmed.add(c.path); else if (c.t === 'got') recv = c.n; else if (c.t === 'ok') { recv = total; fin = c; okRes(); } else if (c.t === 'cancel') j.abort(c.why && c.why !== '已取消' ? '对方没存成功：' + c.why : '对方取消了'); };
+    // 进度按对方真正收到的算，不是按发出去的算
+    const show = () => { if (!j.done) card(root, { k: 'run', stop, title: recv >= total ? `传完了，${to}正在逐个核对…` : `正在发给${to}`, pct: totalAll ? (before + recv) / totalAll : 0, ...rate(recv, total, rs),
+      amount: `${human(before + recv)} / ${human(totalAll)}，共 ${allCount} 个文件${rs0 ? `（断过 ${attempt} 次，已接上）` : ''}` }); };
+    show(); ui = BG.every(show, 400);
     for (const f of files) {
       ch.send(JSON.stringify({ t: 'file', path: f.path, size: f.file.size }));
       // 一次从硬盘读 4MB，按每块 256KB 发（浏览器允许的最大块），发送队列保持在 8MB 以内（Chrome 超过 16MB 会断开）
@@ -1284,31 +1425,37 @@ async function sendFiles(peer, files, rs0) {
           if (ch.readyState !== 'open') throw new Error('连接断开了');
           if (ch.bufferedAmount > (8 << 20)) await race(j, new Promise(r => { ch.onbufferedamountlow = () => { ch.onbufferedamountlow = null; r(); }; }));
           const part = buf.slice(o, Math.min(o + CH, buf.byteLength));
-          ch.send(part); sent += part.byteLength;
+          ch.send(part);
         }
       }
       ch.send(JSON.stringify({ t: 'end' }));
     }
     ch.send(JSON.stringify({ t: 'done', list: files.map(f => [f.path, f.file.size]) }));
     await race(j, Promise.race([okP, new Promise((_, rej) => ch.addEventListener('close', () => rej(new Error('连接断开了'))))]));
-    clearInterval(ui); j.finish();
-    const used = (Date.now() - t0) / 1000;
-    if (miss.length) prog(`⚠ 发给「${peer.name}」的 ${allCount} 个文件里，对方有 ${miss.length} 个没存上：\n` + miss.slice(0, 8).map(x => `· ${x.path.split('/').pop()}：${x.why}`).join('\n') + (miss.length > 8 ? `\n… 等 ${miss.length} 个` : ''), 1 - miss.length / files.length);
-    else { prog(`已发给「${peer.name}」：${allCount} 个文件，对方核对无误${attempt ? `（中途断过 ${attempt} 次，已自动接上）` : ''}`, 1, `用时 ${dur(used)}，平均 ${human(total / Math.max(0.5, used))}/秒`); setTimeout(() => prog(''), 10000); }
+    BG.clear(ui); j.finish();
+    const used = (Date.now() - began.t) / 1000, miss = fin.miss || [], lost = new Set(miss.map(x => x.path)), okF = all.filter(f => !lost.has(f.path));
+    const info = [['时间', `${clock()} 传完`], ['大小', `${human(sum(okF))}，用时 ${dur(used)}，平均 ${human(sum(okF) / Math.max(0.5, used))}/秒`], ['里面有', tops(all.map(f => f.path))]];
+    if (fin.dir) info.push(['对方存到', `「${fin.dir}」文件夹`]);
+    if (attempt) info.push(['断线', `中途断过 ${attempt} 次，已自动接上`]);
+    if (fin.renamed && fin.renamed.length) info.push(['改了名', nameText(fin.renamed)]);
+    if (miss.length) info.push(['没存上', missText(miss)]);
+    card(root, { k: miss.length ? 'bad' : 'ok', at: Date.now(), info, files: okF.slice(0, FX_FILES).map(f => [f.path, f.file.size]), more: Math.max(0, okF.length - FX_FILES),
+      title: miss.length ? `⚠ 发给${to}的 ${allCount} 个文件里，对方有 ${miss.length} 个没存上` : `✓ 已发给${to} ${allCount} 个文件，对方逐个核对无误` });
   } catch (e) {
-    clearInterval(ui); const wasUp = j.active; j.abort(e.message);
-    const left = files.filter(f => !confirmed.has(f.path));
+    BG.clear(ui); const wasUp = j.active; j.abort(e.message);
+    const left = files.filter(f => !confirmed.has(f.path)), done = allCount - left.length;
     const noRetry = /已取消|拒绝|对方取消|没存成功/.test(e.message);
     if (wasUp && !noRetry && attempt < 5 && left.length) {   // 连上过、中途断了：自动重连接着传
-      const done = doneBefore + (files.length - left.length);
-      FT.retry = setTimeout(() => { FT.retry = null; sendFiles(peer, left, { root, attempt: attempt + 1, allCount, doneBefore: done }); }, 3000);
-      prog(`连接断了，已传完 ${done} / ${allCount} 个文件，3 秒后自动重连接着传…（第 ${attempt + 1} 次）`, done / allCount);
+      const pct = totalAll ? (totalAll - sum(left)) / totalAll : 0;
+      FT.retry.set(root, BG.after(() => { FT.retry.delete(root); sendFiles(peer, left, { root, attempt: attempt + 1, all, began }); }, 3000));
+      card(root, { k: 'run', pct, title: `连接断了，3 秒后自动接着传…（第 ${attempt + 1} 次）`, amount: `已传完 ${done} / ${allCount} 个文件`,
+        stop: () => { BG.clear(FT.retry.get(root)); FT.retry.delete(root); tellCancel(); card(root, { k: 'note', title: '已取消发送' }); } });
       return;
     }
-    prog(e.message === '已取消' ? '已取消发送' : `⚠ 发送失败：${e.message}${doneBefore + confirmed.size ? `（已传完 ${doneBefore + confirmed.size} / ${allCount} 个文件）` : ''}`, 0);
-    if (e.message === '已取消') setTimeout(() => prog(''), 5000);
+    if (e.message === '已取消') card(root, { k: 'note', title: '已取消发送' });
+    else card(root, { k: 'bad', at: Date.now(), title: wasUp && !left.length ? `⚠ ${allCount} 个文件都传到了，最后核对时断了，去${to}看一眼` : `⚠ 发送失败：${e.message}`, info: [['时间', clock()], ['传完', `${done} / ${allCount} 个文件`], ['没传完', left.slice(0, 20).map(f => f.path).join('\n') + (left.length > 20 ? `\n… 等 ${left.length} 个` : '')]].filter(x => x[1]) });
   }
-  finally { setTimeout(() => pc.close(), 3000); }
+  finally { BG.after(() => pc.close(), 3000); }
 }
 
 // ---- 接收
@@ -1329,18 +1476,20 @@ function fsErr(e) {
 async function forgetDir() { FT.dir = null; try { await idb('readwrite', st => st.delete('dir')); } catch {} }
 FT.accepted = new Map();   // 已经接受过的传输：断线重连时直接接着收，不用再点
 async function onOffer(m) {
+  await FT.dirReady;   // 网页刚打开时，先等记住的文件夹读出来
   const prev = m.resumeOf && FT.accepted.get(m.resumeOf);
-  if (prev && prev.from === m.from) { prog(`「${m.fromName}」重新连上了，接着收剩下的 ${m.count} 个文件…`, 0); receive(m, prev.dir); return; }
+  if (prev && prev.from === m.from) { receive(m, prev.dir); return; }
   if (FT.dir && !(await dirOk(FT.dir))) { await forgetDir(); FT.dirLost = true; }
   if (FT.auto.has(m.from) && FT.dir) {
     let ok = false; try { ok = await FT.dir.queryPermission({ mode: 'readwrite' }) === 'granted'; } catch {}
-    if (ok) { prog(`自动接收「${m.fromName}」的 ${m.count} 个文件（${human(m.total)}），存到「${FT.dir.name}」`, 0); receive(m, FT.dir); return; }
-  }
+    if (ok) { receive(m, FT.dir); return; }
+    FT.dirAsk = true;
+  } else FT.dirAsk = false;
   FT.inOffer = m.id;
   if (document.hidden) {   // 网页在后台：弹系统通知、标签页标题闪烁，提醒去点接受
     try { if (window.Notification && Notification.permission === 'granted') { const n = new Notification('打印米数：有人发文件给你', { body: `「${m.fromName}」想发给你 ${m.count} 个文件（${human(m.total)}），点这里去接受`, requireInteraction: true }); n.onclick = () => { window.focus(); n.close(); }; } } catch {}
-    FT.title = FT.title || document.title; clearInterval(FT.blink); let on = false;
-    FT.blink = setInterval(() => { on = !on; document.title = on ? '📥 有文件要接收' : FT.title; }, 1000);
+    FT.title = FT.title || document.title; BG.clear(FT.blink); let on = false;
+    FT.blink = BG.every(() => { on = !on; document.title = on ? '📥 有文件要接收' : FT.title; }, 1000);
   }
   $('ftAutoText').textContent = `以后「${m.fromName}」发来的直接接收，不用再点`;
   $('ftAuto').checked = true; $('ftAuto').parentElement.style.display = window.showDirectoryPicker ? '' : 'none';
@@ -1350,7 +1499,7 @@ async function onOffer(m) {
   const showMsg = () => {
     if (!window.showDirectoryPicker) { $('ftInMsg').textContent = '这个浏览器不能选文件夹，文件会逐个下载到「下载」文件夹（建议用 Edge 或 Chrome）。'; return; }
     $('ftInMsg').innerHTML = FT.dir
-      ? `保存到：<b>「${esc(FT.dir.name)}」</b>　<a href="#" id="ftChange">换一个文件夹</a>`
+      ? (FT.dirAsk ? '<b style="color:#c2410c">浏览器收回了这个文件夹的权限（重启过，或放在后台太久），要点一次「接受」。</b><br>弹出提示时选「<b>每次访问时都允许</b>」，以后就不用再点了。<br>' : '') + `保存到：<b>「${esc(FT.dir.name)}」</b>　<a href="#" id="ftChange">换一个文件夹</a>`
       : (FT.dirLost ? '<b style="color:#c2410c">之前保存的文件夹找不到了（被删除或改名了），请重新选一个。</b><br>' : '') + '点「接受」后选一个保存的文件夹。<br><b>不能直接选 C 盘、桌面或「下载」本身</b>（浏览器不让），先在里面<b>新建一个文件夹</b>（比如「收到的文件」）再选它。以后会记住，不用每次选。';
     const c = $('ftChange'); if (c) c.onclick = async e => { e.preventDefault(); const d = await pickDir(); if (d) { FT.dir = d; showMsg(); } };
   };
@@ -1374,26 +1523,37 @@ async function onOffer(m) {
 // 记住接收文件夹（存在浏览器里）
 const idb = (mode, fn) => new Promise((res, rej) => { const o = indexedDB.open('mishu-ft', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv');
   o.onsuccess = () => { const t = o.result.transaction('kv', mode); const r = fn(t.objectStore('kv')); t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); }; o.onerror = () => rej(o.error); });
-idb('readonly', st => st.get('dir')).then(d => { if (d) FT.dir = d; }).catch(() => {});
+FT.dirReady = idb('readonly', st => st.get('dir')).then(d => { if (d) FT.dir = d; }).catch(() => {});
 async function pickDir() {
   try { const d = await showDirectoryPicker({ mode: 'readwrite', id: 'mishu-recv', startIn: 'desktop' }); idb('readwrite', st => st.put(d, 'dir')).catch(() => {}); return d; }
   catch { return null; }
 }
 async function receive(m, dir) {
-  FT.accepted.set(m.resumeOf || m.id, { from: m.from, dir, t: Date.now() });
+  // 同一次传输中途断过、又接上的，收到的文件记在一起
+  const root = m.resumeOf || m.id, from = `「${m.fromName}」`, rec = FT.accepted.get(root) || { from: m.from, dir, files: new Map(), renamed: [], breaks: 0, t0: 0 };
+  FT.accepted.set(root, rec); BG.clear(rec.t); rec.t = 0; rec.mid = m.id; if (m.resumeOf) rec.breaks++;
+  if (rec.job && !rec.job.done) { rec.job.finish(); rec.quit(); const old = rec.pc; BG.after(() => old.close(), 0); }   // 上一次的连接这边还没发现断了：对方已经重连，直接丢掉它
+  const recSum = () => [...rec.files.values()].reduce((a, b) => a + b, 0), before = m.before ?? recSum(), totalAll = m.totalAll ?? before + m.total, allCount = m.allCount || m.count;
   const pc = new RTCPeerConnection(ICE);
-  let got = 0, cur = null, count = 0, t0 = 0, lastUi = 0, chan = null; const rs = {};
-  const j = mkJob(pc); j.active = true;
+  let got = 0, cur = null, t0 = 0, lastUi = 0, chan = null; const rs = {};
+  const j = mkJob(pc); j.active = true; j.mid = m.id; rec.job = j; rec.pc = pc; rec.quit = () => { if (cur && cur.w) cur.w.abort().catch(() => {}); };
+  const stop = () => j.abort('已取消'), where = dir ? `，存到「${dir.name}」` : '';
   j.onAbort = msg => {
     if (chan && chan.readyState === 'open' && !/连接断开|没反应/.test(msg)) try { chan.send(JSON.stringify({ t: 'cancel', why: msg })); } catch {}   // 断线不算取消，让对方自动重连
     if (cur && cur.w) cur.w.abort().catch(() => {});
-    if (/连接断开|没反应/.test(msg) && j.active && t0) prog(`连接断了，已收完 ${count} / ${m.count} 个文件。对方网页还开着的话，会自动重连接着传，稍等…`, count / m.count);
-    else prog((msg === '已取消' ? '已取消接收' : '⚠ 接收中断：' + msg) + `（已收完 ${count} / ${m.count} 个文件）`, 0);   // 不自动关，免得没看到
+    rec.over = why => card(root, { k: 'bad', at: Date.now(), title: `⚠ 接收${from}的文件中断：${why}`, info: part, files: [...rec.files].slice(0, FX_FILES), more: Math.max(0, rec.files.size - FX_FILES) });   // 不自动关，免得没看到
+    const part = [['时间', clock()], ['收完', `${rec.files.size} / ${allCount} 个文件${where}`]];
+    if (/连接断开|没反应/.test(msg) && t0) {
+      card(root, { k: 'run', pct: totalAll ? Math.min(1, recSum() / totalAll) : 0, title: `连接断了，等${from}自动接上…`, amount: `已收完 ${rec.files.size} / ${allCount} 个文件` });
+      rec.t = BG.after(() => { rec.t = 0; rec.over('断开后没有再接上'); }, 3 * 60e3);
+    } else if (msg === '已取消') card(root, { k: 'note', title: '已取消接收' });
+    else rec.over(msg);
   };
   let chain = Promise.resolve();
   const fails = [], saved = new Map(), used = new Set();   // saved: 原路径 → 实际存的路径
   // Windows 不允许的字符换成 _；名字只差大小写的（Windows 当成同一个文件）自动改名，免得互相覆盖
   const clean = p => p.replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '_') || '_';
+  const asIs = p => p.split('/').filter(x => x && x !== '..' && x !== '.').join('/');
   const open = async path => {
     let parts = path.split('/').filter(p => p && p !== '..' && p !== '.').map(clean);
     let key = parts.join('/').toLowerCase();
@@ -1412,15 +1572,16 @@ async function receive(m, dir) {
       if (typeof data === 'string') {
         const c = JSON.parse(data);
         if (c.t === 'cancel') return j.abort('对方取消了');
-        if (c.t === 'file') { if (!t0) t0 = Date.now(); try { cur = await open(c.path); } catch (e) { cur = failFile(c.path, e); } cur.path = c.path; }
+        if (c.t === 'file') { if (!t0) { t0 = Date.now(); rec.t0 = rec.t0 || t0; } try { cur = await open(c.path); } catch (e) { cur = failFile(c.path, e); } cur.path = c.path; cur.size = c.size; }
         else if (c.t === 'end') {
           if (cur.skip) { /* 这个文件存不上，跳过 */ }
-          else if (cur.w) { try { if (cur.buf.length) await cur.w.write(new Blob(cur.buf)); await cur.w.close(); count++; ch.send(JSON.stringify({ t: 'fileok', path: cur.path })); } catch (e) { cur.w.abort().catch(() => {}); failFile(cur.path, e); } }
-          else { count++; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(cur.chunks)); a.download = cur.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+          else if (cur.w) { try { if (cur.buf.length) await cur.w.write(new Blob(cur.buf)); await cur.w.close(); rec.files.set(cur.path, cur.size); if (saved.get(cur.path).join('/') !== asIs(cur.path)) rec.renamed.push([cur.path, saved.get(cur.path).join('/')]); ch.send(JSON.stringify({ t: 'fileok', path: cur.path })); } catch (e) { cur.w.abort().catch(() => {}); failFile(cur.path, e); } }
+          else { rec.files.set(cur.path, cur.size); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(cur.chunks)); a.download = cur.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
           cur = null;
         } else if (c.t === 'done') {
           // 逐个核对：发送方给的清单里每个文件都在、大小对得上才算收到
           const list = c.list || [], miss = [...fails];
+          card(root, { k: 'run', pct: 1, stop, title: `传完了，正在逐个核对…`, amount: `${allCount} 个文件${where}` });
           if (dir) for (const [path, size] of list) {
             if (fails.some(x => x.path === path)) continue;
             const parts = saved.get(path);
@@ -1428,27 +1589,31 @@ async function receive(m, dir) {
               const f = await (await d.getFileHandle(parts[parts.length - 1])).getFile(); if (f.size !== size) miss.push({ path, why: `大小不对（${human(f.size)} / ${human(size)}）` }); }
             catch { miss.push({ path, why: parts ? '存完后找不到这个文件' : '没收到这个文件' }); }
           }
-          const n = list.length || m.count, okN = n - miss.length;
-          ch.send(JSON.stringify({ t: 'ok', miss })); j.finish();
-          const secs = (Date.now() - t0) / 1000;
-          const renamed = [...saved].filter(([p, parts]) => parts.join('/') !== p.split('/').filter(x => x && x !== '..' && x !== '.').join('/')).length;
-          if (miss.length) prog(`⚠ 收到「${m.fromName}」的 ${okN} / ${n} 个文件，有 ${miss.length} 个没存上：\n` + miss.slice(0, 8).map(x => `· ${x.path.split('/').pop()}：${x.why}`).join('\n') + (miss.length > 8 ? `\n… 等 ${miss.length} 个` : ''), okN / n);
-          else prog(`收到「${m.fromName}」的 ${m.resumeOf ? (m.doneBefore || 0) + n : n} 个文件，全部核对无误${m.resumeOf ? '（中途断过，已自动接上）' : ''}，${human(got)}${dir ? '，已存到「' + dir.name + '」' : ''}${renamed ? `（${renamed} 个文件名有冲突或 Windows 不允许的字符，已自动改名）` : ''}`, 1, `用时 ${dur(secs)}，平均 ${human(got / Math.max(0.5, secs))}/秒`);
-          setTimeout(() => { pc.close(); if (!miss.length && !renamed) prog(''); }, 15000);
+          miss.forEach(x => rec.files.delete(x.path));
+          ch.send(JSON.stringify({ t: 'ok', miss, dir: dir ? dir.name : '', renamed: rec.renamed.slice(0, 20) })); j.finish();
+          const secs = (Date.now() - rec.t0) / 1000, size = recSum(), n = allCount;
+          const info = [['时间', `${clock()} 收完`], ['大小', `${human(size)}，用时 ${dur(secs)}，平均 ${human(size / Math.max(0.5, secs))}/秒`], ['存到', dir ? `「${dir.name}」文件夹` : '浏览器的「下载」文件夹'], ['里面有', tops([...rec.files.keys()])]].filter(x => x[1]);
+          if (rec.breaks) info.push(['断线', `中途断过 ${rec.breaks} 次，已自动接上`]);
+          if (rec.renamed.length) info.push(['改了名', `${rec.renamed.length} 个文件名有冲突，或带 Windows 不允许的字符：\n` + nameText(rec.renamed)]);
+          if (miss.length) info.push(['没存上', missText(miss)]);
+          card(root, { k: miss.length ? 'bad' : 'ok', at: Date.now(), info, files: [...rec.files].slice(0, FX_FILES), more: Math.max(0, rec.files.size - FX_FILES),
+            title: miss.length ? `⚠ 收到${from}的 ${n - miss.length} / ${n} 个文件，有 ${miss.length} 个没存上` : dir ? `✓ 收到${from}的 ${n} 个文件，逐个核对无误` : `✓ 收到${from}的 ${n} 个文件` });
+          BG.after(() => pc.close(), 15000);
         }
       } else {
         if (cur.skip) { /* 跳过 */ }
         else if (cur.w) { cur.buf.push(data); cur.n += data.byteLength; if (cur.n >= 8 << 20) { const blob = new Blob(cur.buf); cur.buf = []; cur.n = 0; await cur.w.write(blob); } }   // 攒 8MB 写一次盘
         else cur.chunks.push(data);
         got += data.byteLength;
-        if (Date.now() - lastUi > 300 || got === m.total) lastUi = Date.now(), ch.send(JSON.stringify({ t: 'got', n: got })), prog(`正在收「${m.fromName}」的文件：${human(got)} / ${human(m.total)}`, got / m.total, rate(got, m.total, rs));
+        if (Date.now() - lastUi > 300 || got === m.total) lastUi = Date.now(), ch.send(JSON.stringify({ t: 'got', n: got })), card(root, { k: 'run', stop, title: `正在收${from}的文件`, pct: totalAll ? (before + got) / totalAll : 0, ...rate(got, m.total, rs),
+          amount: `${human(before + got)} / ${human(totalAll)}，共 ${allCount} 个文件${where}` });
       }
     }).catch(err => { if (err && err.name === 'NotFoundError') forgetDir(); j.abort(fsErr(err)); }); };
   };
   try {
+    card(root, { k: 'wait', stop, title: m.resumeOf ? `${from}重新连上了，接着收剩下的 ${m.count} 个文件…` : `正在连接${from}…`, amount: `${m.count} 个文件，${human(m.total)}${where}` });
     await pc.setRemoteDescription({ type: 'offer', sdp: m.sdp });
     await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc);
-    prog(`正在连接「${m.fromName}」…`, 0);
     await send(m.from, { type: 'answer', id: m.id, sdp: pc.localDescription.sdp, t: Date.now() });
     j.last = Date.now() + 15000; // 连接最多等 45 秒
   } catch (e) { j.abort(e.message); }
@@ -1747,7 +1912,7 @@ async function upKeepsFolders() {
 }
 function upBusy() {
   const now = Date.now();
-  if (FT.jobs.size || FT.retry || FT.files.length || FT.pending.size) UP.ft = now;   // 传文件断了会自己重连，刚传过的也等一等
+  if (FT.jobs.size || FT.retry.size || FT.files.length || FT.pending.size) UP.ft = now;   // 传文件断了会自己重连，刚传过的也等一等
   return now - UP.used < UP_IDLE || now - UP.ft < UP_FT || !!DRAG || !!document.querySelector('dialog[open]') || SY.busy.size > 0 || AU.busy;
 }
 async function upLook() {
@@ -1758,9 +1923,8 @@ async function upLook() {
   return tried.v === v && Date.now() - tried.t < 6 * 3600e3 ? '' : v;   // 换过一次没换成的，过几小时再试
 }
 function upSave() {
-  const box = $('ftBox').style.display !== 'none' ? { text: $('ftBoxText').textContent, stat: $('ftBoxStat').textContent } : null;
   sessionStorage.setItem('mishu-resume', JSON.stringify({ t: Date.now(), from: UP.ver, machines, nextId, date: $('date').value, tIn: $('tIn').value, tOut: $('tOut').value, timesAt: SY.timesAt || 0,
-    report: reportEdited ? $('report').value : null, seen: [...AU.seen], early: [...AU.early], box, y: scrollY }));
+    report: reportEdited ? $('report').value : null, seen: [...AU.seen], early: [...AU.early], y: scrollY }));
   sessionStorage.setItem('mishu-up-tried', JSON.stringify({ v: UP.next, t: Date.now() }));
 }
 function upResume() {
@@ -1770,7 +1934,7 @@ function upResume() {
   machines = s.machines; nextId = s.nextId; $('date').value = s.date; $('tIn').value = s.tIn; $('tOut').value = s.tOut; SY.timesAt = s.timesAt;
   if (s.report != null) { reportEdited = true; $('report').value = s.report; }
   AU.seen = new Map(s.seen); AU.early = new Map(s.early);
-  if (s.box) prog(s.box.text, 1, s.box.stat);
+  if (s.box) card('box', { k: 'ok', at: Date.now(), title: s.box.text, info: s.box.stat ? [['', s.box.stat]] : [] });   // 从 12.27-1 换过来的
   setTimeout(() => scrollTo(0, s.y), 0);
   if (s.from !== UP.ver) { const old = $('ver').textContent; $('ver').textContent = old + ' · 自动更新好了'; setTimeout(() => { $('ver').textContent = old; }, 10 * 60e3); }
 }
@@ -1792,6 +1956,7 @@ async function upTick() {
 setInterval(upTick, 60e3);
 
 load();
+loadCards();
 upResume();
 render();
 startSync();
