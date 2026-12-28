@@ -2037,7 +2037,8 @@ $('autoSave').onclick = async () => {
   const d = AU.pick || AU.dir; if (!d) { $('autoMsg').textContent = '先选打印文件夹'; return; }
   const was = machines.find(x => x.name === AU.machine);
   AU.dir = d; AU.pick = null; AU.machine = $('autoMachine').value;
-  if (was && was.name !== AU.machine && (SY.by.get(SY.day + '/' + was.name) || {})[FT.id]) markDirty(was);   // 不再算那台机器的电脑了 AU.on = true; AU.seen.clear(); AU.stats = null; autoUnskipToday();
+  if (was && was.name !== AU.machine && (SY.by.get(SY.day + '/' + was.name) || {})[FT.id]) markDirty(was);   // 不再算那台机器的电脑了
+  AU.on = true; AU.seen.clear(); AU.stats = null; autoUnskipToday();
   try { localStorage.setItem('mishu-auto', JSON.stringify({ machine: AU.machine, on: true })); } catch {}
   idb('readwrite', st => st.put(d, 'autodir')).catch(() => {});
   $('autoDlg').close(); autoStart();
