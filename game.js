@@ -282,8 +282,8 @@ function warnings() {
 const plain = t => t.replace(/\d+/g, '#');
 function watchPage() {
   const now = warnings();
-  for (const t of now) if (!V.known.has(plain(t))) { V.known.add(plain(t)); V.note = t; }
-  if (V.note && !now.some(t => plain(t) === plain(V.note))) V.note = '';
+  for (const t of now) if (!V.known.has(plain(t))) { V.known.add(plain(t)); V.note = t.replace(/^[^\p{L}\p{N}]+/u, ''); }
+  if (V.note && !now.some(t => plain(t).endsWith(plain(V.note)))) V.note = '';
 }
 function size() {
   let w = innerWidth, h = innerHeight; const box = document.getElementById('ftBox');
