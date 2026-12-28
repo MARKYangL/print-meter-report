@@ -194,6 +194,7 @@
   [data-look] .card-h .rm { color:var(--in); } [data-look] .card-h .rm:hover { color:var(--red); }
   /* 框、表格、拖放 */
   [data-look] :is(input[type=text],input[type=time],input[type=date],input[type=password],select) { background:var(--lo); color:var(--text); border-color:var(--edge); border-radius:var(--r); }
+  [data-look] :is(input[type=password],input[type=date]) { font:inherit; font-size:14px; padding:5px 8px; border:1px solid var(--edge); }
   [data-look] :is(input,select,textarea):focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
   [data-look] .card-h .mname { background:transparent; border-color:transparent; }
   [data-look] .card-h .mname:hover, [data-look] .card-h .mname:focus { border-color:var(--in); background:var(--lo); }
@@ -206,6 +207,7 @@
   [data-look] input.mtr.edited { color:var(--warn); background:var(--lo); }
   [data-look] .dup { color:var(--warn); }
   [data-look] :is(.drop,.drop-row .hand,#ftDrop) { border-color:var(--in)!important; }
+  [data-look="aurora"] .drop-row .hand { border-radius:14px!important; }   /* 和旁边的拖放框一样高，药丸形会拉成大椭圆 */
   [data-look="cockpit"] .drop { border-radius:0; } [data-look="aurora"] .drop { border-radius:14px; } [data-look="molten"] .drop { border-radius:4px; background:var(--lo); box-shadow:inset 0 2px 8px #000; }
   [data-look] .drop:hover { background:var(--soft); }
   [data-look] .drop.over { background:var(--soft2); border-color:var(--accent)!important; color:var(--text); }
@@ -408,7 +410,7 @@ const LookPaint = (() => {
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-4</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-5</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--ibg);border:1px solid var(--iline);color:var(--itext)">
