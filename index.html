@@ -57,6 +57,12 @@
   .note { color:var(--muted); font-size:12px; padding:8px 14px 12px; line-height:1.6; }
   .grand { font-size:14px; color:var(--muted); white-space:nowrap; padding-left:6px; border-left:1px solid var(--line); }
   .bar .grp { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .more { position:relative; }
+  #moreMenu { position:absolute; top:calc(100% + 6px); right:0; z-index:40; display:flex; flex-direction:column; min-width:160px; padding:4px; background:var(--card); border:1px solid var(--line); border-radius:9px; box-shadow:0 8px 24px rgba(20,30,50,.16); }
+  #moreMenu[hidden] { display:none; }
+  #moreMenu.l { right:auto; left:0; }   /* 窗口很窄、按钮靠左边时往右展开 */
+  #moreMenu button { border:none; background:none; text-align:left; white-space:nowrap; padding:8px 10px; }
+  #moreMenu button:hover, #moreMenu button:focus-visible { background:#eef4ff; }
   .drop.slim { margin:8px 14px; padding:6px; border-width:1px; font-size:13px; }
   .mtools { display:flex; gap:8px; justify-content:center; margin:-4px 0 16px; }
   .mtools button { font-size:13px; padding:5px 12px; color:var(--muted); background:transparent; border-style:dashed; }
@@ -118,7 +124,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-1</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-2</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
@@ -142,11 +148,10 @@
     </div>
     <div class="grp" style="margin-left:auto">
       <span id="syncState" style="font-size:12px;color:var(--muted)">未开启同步</span>
-      <button id="syncBtn">☁ 同步设置</button>
       <button id="ftBtn">📁 传文件</button>
       <button id="histBtn">📅 历史</button>
       <button id="autoBtn">📂 自动读取</button>
-      <button id="toolsBtn">🧩 另外两个工具</button>
+      <span class="more"><button id="moreBtn" aria-haspopup="true" aria-expanded="false">更多 ▾</button><span id="moreMenu" hidden><button id="syncBtn">☁ 同步设置</button><button id="toolsBtn">🧩 另外两个工具</button></span></span>
     </div>
     <span class="grand">合计 <b id="grand">0.00</b> 米</span>
   </div>
@@ -1258,7 +1263,7 @@ function authBad(e) { if (e.status === 401 && !SY.keyBad) { SY.keyBad = true; ch
 function authOk() { if (SY.keyBad) { SY.keyBad = false; checkExp(); } }
 function checkExp() {
   const w = $('expWarn'); if ((!SY.exp && !SY.keyBad) || !SY.cfg) { w.style.display = 'none'; return; }
-  const how = '请到 GitHub 重新生成一个密钥，在「☁ 同步设置」→「访问密钥」里换上并填新的到期日，再把新的邀请链接发给同事。';
+  const how = '请到 GitHub 重新生成一个密钥，在「更多」→「☁ 同步设置」→「访问密钥」里换上并填新的到期日，再把新的邀请链接发给同事。';
   if (SY.keyBad) {
     w.style.display = ''; w.style.background = '#fef2f2'; w.style.border = '1px solid #fca5a5'; w.style.color = '#991b1b';
     w.innerHTML = `⚠ 同步密钥<b>不能用了</b>${SY.exp ? `（到期日 ${esc(SY.exp)}）` : ''}，多半是过期了。现在同步、传文件、历史都停了；这台电脑上的改动先存着，换好密钥会自动补传。` + how;
@@ -1300,6 +1305,14 @@ function showInvite() {
   $('inviteBox').style.display = c && c.token ? '' : 'none';
   if (c && c.token) $('inviteLink').value = location.href.split('#')[0] + '#join=' + toB64(new TextEncoder().encode(JSON.stringify({ r: c.repo, t: c.token })));
 }
+// 「更多」：很少点的两个收在里面。点了一项、点别处、按 Esc 都收起来
+function showMore(open) {
+  const m = $('moreMenu'); m.hidden = !open; m.classList.remove('l'); $('moreBtn').setAttribute('aria-expanded', String(open));
+  if (open && m.getBoundingClientRect().left < 0) m.classList.add('l');
+}
+$('moreBtn').onclick = () => showMore($('moreMenu').hidden);
+document.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('#moreBtn')) showMore(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('moreMenu').hidden) { showMore(false); $('moreBtn').focus(); } });
 $('syncBtn').onclick = () => openSync();
 $('inviteCopy').onclick = async () => {
   try { await navigator.clipboard.writeText($('inviteLink').value); } catch { $('inviteLink').select(); document.execCommand('copy'); }
@@ -1814,7 +1827,7 @@ function ftRender() {
 const askNotify = () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch {} };
 $('ftBtn').onclick = async () => {
   askNotify();
-  if (!SY.key) { alert('先点「☁ 同步设置」填好组密码，同组的电脑才能互相传文件。'); return; }
+  if (!SY.key) { alert('先点「更多」→「☁ 同步设置」填好组密码，同组的电脑才能互相传文件。'); return; }
   $('ftName').value = FT.name; ftRender(); $('ftDlg').showModal();
   $('ftPeers').innerHTML = '<div style="color:var(--muted);font-size:13px">正在找同组的电脑…</div>';
   await loadPeers(); ftRender();
@@ -1878,7 +1891,7 @@ async function histLoad() {
   } catch (e) { $('histBody').innerHTML = `<div class="err">读取失败：${esc(e.message)}</div>`; }
 }
 $('histBtn').onclick = () => {
-  if (!SY.key) { alert('历史记录存在同步里，先点「☁ 同步设置」填好组密码。'); return; }
+  if (!SY.key) { alert('历史记录存在同步里，先点「更多」→「☁ 同步设置」填好组密码。'); return; }
   const d = SY.day ? new Date(SY.day) : new Date(); HI.y = d.getFullYear(); HI.m = d.getMonth() + 1;
   $('histDlg').showModal(); histLoad();
 };
