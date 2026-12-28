@@ -8,4 +8,4 @@
 
 网页地址：https://markyangl.github.io/print-meter-report/
 
-外观（更多 → 外观）的颜色取自公开的设计系统，许可在 `licenses.txt`，和 `index.html` 一起发布。
+外观（更多 → 外观）有四套：航显屏、账本、机台面板、轨道，样式都写在 `index.html` 里，只用 Windows 自带的字体，没有外来的图片和字体。
