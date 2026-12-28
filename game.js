@@ -245,11 +245,12 @@ function build() {
   const cv = document.createElement('canvas'); cv.tabIndex = 0; cv.setAttribute('role', 'application'); cv.setAttribute('aria-label', '小游戏：卷筒炮，按 Esc 关掉');
   cv.style.cssText = 'position:absolute;left:0;top:0;outline:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none';
   (host.attachShadow ? host.attachShadow({ mode: 'open' }) : host).append(cv);
-  V = { host, cv, c: cv.getContext('2d'), on: false, m: null, scr: 'menu', cam: { x: 0, y: 0, dx: 0, dy: 0 }, ui: [], held: new Map(), keys: new Set(), bits: [], pops: [], says: [null, null], clock: 0, last: 0, acc: 0, freeze: 0, shake: 0,
-    banner: null, pulse: [0, 0], kick: [0, 0], roll: [0, 0], show: [100, 100], charge: 0, charging: false, mouse: null, scraps: [], note: '', known: new Set(), W: 0, H: 0, touch: false, look: 0, bg: null, land: null };
+  V = { host, cv, c: cv.getContext('2d', { alpha: false }), on: false, m: null, scr: 'menu', cam: { x: 0, y: 0, dx: 0, dy: 0 }, ui: [], held: new Map(), keys: new Set(), bits: [], pops: [], says: [null, null], clock: 0, last: 0, acc: 0, freeze: 0, shake: 0,
+    banner: null, pulse: [0, 0], kick: [0, 0], roll: [0, 0], show: [100, 100], charge: 0, charging: false, mouse: null, scraps: [], note: '', known: new Set(), W: 0, H: 0, touch: false, look: 0, bg: null, land: null, rev: 0, layer: null, view: '', barsAre: '', barsUi: [], raf: 0, at: 0, mode: 2 };
   for (let i = 0; i < 16; i++) V.scraps.push({ x: Math.random() * W, y: Math.random() * 620 - 100, r: Math.random() * 6, s: 5 + Math.random() * 6, c: ['#fff', '#fff', YEL, INK[0], INK[1]][i % 5] });
   cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', cancel);
-  cv.addEventListener('wheel', e => { e.preventDefault(); if (myTurn()) { aimBy(e.deltaY < 0 ? 1 : -1); V.mouse = null; } }, { passive: false });
+  cv.addEventListener('wheel', e => { touched(); if (myTurn()) { aimBy(e.deltaY < 0 ? 1 : -1); V.mouse = null; } }, { passive: false });
+  for (const t of ['wheel', 'touchmove']) host.addEventListener(t, e => e.preventDefault(), { passive: false });   // 后面的网页不跟着滚
   for (const t of ['contextmenu', 'dragover', 'drop']) host.addEventListener(t, e => { e.preventDefault(); e.stopPropagation(); });
 }
 const me = () => V.m.f[V.m.turn];
@@ -257,19 +258,32 @@ const human = () => V.m && V.scr === 'play' && V.m.bot !== V.m.turn;
 const myTurn = () => human() && V.m.phase === 'aim';
 
 // ---------- 开、关、停 ----------
+function listen(on) {
+  const f = on ? 'addEventListener' : 'removeEventListener', v = window.visualViewport;
+  window[f]('keydown', key, true); window[f]('keyup', keyUp, true); window[f]('blur', letGo); window[f]('pagehide', letGo); window[f]('resize', resized); document[f]('focusin', focusIn); document[f]('visibilitychange', wake); if (v) { v[f]('resize', resized); v[f]('scroll', resized); }
+}
 function open() {
   if (!V) build(); if (V.on) return;
-  V.on = true; document.body.append(V.host); V.known = new Set(warnings().map(plain)); V.note = ''; V.noteAt = 0;
-  addEventListener('keydown', key, true); addEventListener('keyup', keyUp, true); addEventListener('blur', letGo); addEventListener('pagehide', letGo); document.addEventListener('focusin', focusIn);
-  size(); V.cv.focus({ preventScroll: true }); V.last = 0; V.raf = requestAnimationFrame(frame);
+  V.on = true; V.from = [window.scrollX, window.scrollY]; document.body.append(V.host); V.known = new Set(warnings().map(plain)); V.note = '';
+  listen(true); size(); V.cv.focus({ preventScroll: true }); V.timer = setInterval(look, 500); touched();
 }
 function close() {
   if (!V || !V.on) return;
-  V.on = false; letGo(); cancelAnimationFrame(V.raf);
-  removeEventListener('keydown', key, true); removeEventListener('keyup', keyUp, true); removeEventListener('blur', letGo); removeEventListener('pagehide', letGo); document.removeEventListener('focusin', focusIn);
-  V.host.remove(); if (V.ac) V.ac.suspend().catch(() => {});
+  V.on = false; letGo(); cancelAnimationFrame(V.raf); V.raf = 0; clearInterval(V.timer); listen(false);
+  V.host.remove(); if (window.scrollX !== V.from[0] || window.scrollY !== V.from[1]) window.scrollTo(V.from[0], V.from[1]);   // 网页还停在原来的地方
+  if (V.ac) V.ac.suspend().catch(() => {});
 }
-function letGo() { if (!V) return; V.keys.clear(); V.held.clear(); V.charging = false; V.charge = 0; if (V.hum) { V.hum.stop(); V.hum = null; } }
+// 画面不动的时候一帧都不画。有人碰了、网页有了新的提醒，再叫醒
+function wake() { if (V && V.on && !V.raf) { V.last = 0; V.raf = requestAnimationFrame(frame); } }
+function touched() { if (!V) return; V.at = performance.now(); V.dirty = true; wake(); }
+const resized = () => { if (V && V.on && size()) touched(); };
+function look() {   // 半秒看一次：网页的提醒、传文件的卡片、弹出来的窗口
+  if (!V || !V.on || document.hidden) return;
+  try { const was = V.note; watchPage(); if (size() || was !== V.note || !!pageDialog() !== !!V.stop) { V.dirty = true; wake(); } } catch (e) { broken(e); }
+}
+// 正在传文件：少画几帧，处理器留给传文件。只看一眼网页的名单，不改它
+const sending = () => { try { return !!(FT.jobs && FT.jobs.size); } catch { return false; } };
+function letGo() { if (!V) return; V.dirty = true; V.keys.clear(); V.held.clear(); V.charging = false; V.charge = 0; if (V.hum) { V.hum.stop(); V.hum = null; } }
 const pageDialog = () => document.querySelector('dialog[open]');
 const focusIn = e => { if (V.on && !pageDialog() && !V.host.contains(e.target) && !(e.target.closest && e.target.closest('#ftBox'))) V.cv.focus({ preventScroll: true }); };
 // 网页自己的提醒条被游戏盖住了，所以新冒出来的在游戏里也写一行
@@ -285,14 +299,16 @@ function watchPage() {
   for (const t of now) if (!V.known.has(plain(t))) { V.known.add(plain(t)); V.note = t.replace(/^[^\p{L}\p{N}]+/u, ''); }
   if (V.note && !now.some(t => plain(t).endsWith(plain(V.note)))) V.note = '';
 }
+// 按真的看得见的那一块来画：不算滚动条，也不算手机上被地址栏挡住、要滑过去才看得到的
 function size() {
-  let w = innerWidth, h = innerHeight; const box = document.getElementById('ftBox');
-  if (box && box.style.display !== 'none' && box.offsetHeight) { if (w >= 1000) w -= Math.min(box.offsetWidth, 470); else h -= Math.min(box.offsetHeight, h * .45); }   // 传文件的卡片在的时候让开，不压住按钮
-  const d = Math.min(2, window.devicePixelRatio || 1); w = Math.floor(w); h = Math.floor(h);
-  if (w === V.W && h === V.H && d === V.D) return;
-  V.W = w; V.H = h; V.D = d; V.cv.width = Math.round(w * d); V.cv.height = Math.round(h * d); V.cv.style.width = w + 'px'; V.cv.style.height = h + 'px';
-  V.wide = w >= 760; V.low = h < 430; V.top = V.wide ? (V.low ? 44 : 56) : 88; V.bot = V.wide ? (V.low ? 60 : 84) : 162;
-  V.s = Math.max(w / W, (h - V.top - V.bot) / H, .5); V.vw = w / V.s; V.vh = (h - V.top - V.bot) / V.s; V.jump = true;
+  const v = window.visualViewport, e = document.documentElement, l = v ? v.offsetLeft : 0, t = v ? v.offsetTop : 0;
+  let w = v ? v.width : Math.min(innerWidth, e.clientWidth || innerWidth), h = v ? v.height : Math.min(innerHeight, e.clientHeight || innerHeight); const box = document.getElementById('ftBox'), b = box && box.style.display !== 'none' && box.getBoundingClientRect();
+  if (b && b.height && b.left < l + w && b.top < t + h) { if (w >= 1000) w = Math.max(w - 470, b.left - l); else h = Math.max(h * .55, b.top - t); }   // 传文件的卡片在的时候让开，不压住按钮
+  const d = Math.min(2, window.devicePixelRatio || 1); w = Math.max(80, Math.floor(w)); h = Math.max(80, Math.floor(h));
+  const k = Math.min(1, w / 340, h / (w >= 700 ? 270 : 400)), is = [w, h, d, l, t].join(); if (is === V.is) return false;   // 实在太小就整个缩小，「关掉」总在里面
+  V.is = is; V.k = k; V.P = d * k; w = V.W = w / k; h = V.H = h / k; V.cv.width = Math.round(w * V.P); V.cv.height = Math.round(h * V.P); V.cv.style.cssText += `;left:${l}px;top:${t}px;width:${w * k}px;height:${h * k}px`;
+  V.wide = w >= 760; V.low = h < 430; V.top = V.wide ? (V.low ? 44 : 56) : 88; V.bot = V.wide ? (V.low ? 60 : 84) : 162; V.barsAre = V.view = '';
+  V.s = Math.max(w / W, (h - V.top - V.bot) / H, .5); V.vw = w / V.s; V.vh = (h - V.top - V.bot) / V.s; V.jump = true; return true;
 }
 function start(bot, level) {
   if (bot >= 0) store.first = 1 - store.first;
@@ -326,21 +342,21 @@ function fireUp() {
 const gauge = t => { const x = t * 50 % 200; return x > 100 ? 200 - x : x; };   // 到顶了再往回走
 const KEY = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'fire' };
 function key(e) {
-  if (!V.on || pageDialog() || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (V.on) touched(); if (!V.on || pageDialog() || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.target && e.target.closest && e.target.closest('#ftBox')) return;   // 正在点传文件的卡片
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
   const k = KEY[e.code]; if (e.key === 'Tab' || /^F\d/.test(e.key)) return;
-  e.stopPropagation(); if (k || /^(Digit|Numpad)[1-5]$/.test(e.code) || e.key === 'Enter') e.preventDefault(); if (e.repeat) return;
+  e.stopPropagation(); if (k || /^(Digit|Numpad)[1-5]$/.test(e.code) || /^(Enter|PageUp|PageDown|Home|End)$/.test(e.key)) e.preventDefault(); if (e.repeat) return;
   if (V.scr !== 'play' || V.m.phase === 'over') { if (e.key === 'Enter' || k === 'fire') { const b = V.ui.find(u => u.main); if (b) b.tap(); } return; }
   const n = /^(?:Digit|Numpad)([1-5])$/.exec(e.code); if (n) { pick(ORDER[n[1] - 1]); return; }
   if (k === 'fire') { fireDown(); return; }
   if (k) { V.keys.add(k); V.mouse = null; if (k === 'up') aimBy(1); if (k === 'down') aimBy(-1); V.since = V.clock; }
 }
-function keyUp(e) { if (!V.on) return; const k = KEY[e.code]; if (!k) return; if (k === 'fire') fireUp(); V.keys.delete(k); }
-const at = e => { const r = V.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+function keyUp(e) { if (!V.on) return; touched(); const k = KEY[e.code]; if (!k) return; if (k === 'fire') fireUp(); V.keys.delete(k); }
+const at = e => { const r = V.cv.getBoundingClientRect(); return [(e.clientX - r.left) / V.k, (e.clientY - r.top) / V.k]; };
 const under = (x, y) => [...V.ui].reverse().find(u => x >= u.x && x <= u.x + u.w && y >= u.y && y <= u.y + u.h);
 function down(e) {
-  e.preventDefault(); V.cv.focus({ preventScroll: true }); if (V.ac && V.ac.state === 'suspended') V.ac.resume();
+  touched();  e.preventDefault(); V.cv.focus({ preventScroll: true }); if (V.ac && V.ac.state === 'suspended') V.ac.resume();
   const [x, y] = at(e), u = under(x, y); V.touch = e.pointerType !== 'mouse'; if (e.button) return;
   try { V.cv.setPointerCapture(e.pointerId); } catch {}
   const h = { u, x, y, x0: x, y0: y, cx: V.cam.dx, cy: V.cam.dy, moved: false }; V.held.set(e.pointerId, h);
@@ -350,7 +366,7 @@ function down(e) {
   const p = toScreen(me().x, me().y - GUN); h.aim = Math.hypot(x - p[0], y - p[1]) < 95; h.pan = !h.aim;
 }
 function move(e) {
-  const [x, y] = at(e), h = V.held.get(e.pointerId);
+  touched();  const [x, y] = at(e), h = V.held.get(e.pointerId);
   if (h) {
     h.x = x; h.y = y; if (Math.hypot(x - h.x0, y - h.y0) > 8) h.moved = true;
     if (h.aim) aimAt(x, y); else if (h.pan && h.moved) { V.cam.dx = h.cx - (x - h.x0) / V.s; V.cam.dy = h.cy - (y - h.y0) / V.s; } return;
@@ -362,11 +378,11 @@ function move(e) {
   if (!V.mouse.ok && Math.hypot(x - V.mouse.x, y - V.mouse.y) < 16) return; V.mouse.ok = true; aimAt(x, y);
 }
 function up(e) {
-  const h = V.held.get(e.pointerId); if (!h) return; V.held.delete(e.pointerId);
+  touched();  const h = V.held.get(e.pointerId); if (!h) return; V.held.delete(e.pointerId);
   if (h.u) { if (h.u.hold) { if (h.u.hold === 'fire') fireUp(); else V.keys.delete(h.u.hold); } else if (!h.u.off && under(h.x, h.y) && under(h.x, h.y).id === h.u.id) h.u.tap(); return; }
   if (h.fire) fireUp(); else if (V.touch && !h.moved) aimAt(h.x, h.y);
 }
-function cancel(e) { const h = V.held.get(e.pointerId); V.held.delete(e.pointerId); if (!h) return; if (h.fire || h.u && h.u.hold === 'fire') { V.charging = false; V.charge = 0; if (V.hum) { V.hum.stop(); V.hum = null; } } else if (h.u && h.u.hold) V.keys.delete(h.u.hold); }
+function cancel(e) { touched(); const h = V.held.get(e.pointerId); V.held.delete(e.pointerId); if (!h) return; if (h.fire || h.u && h.u.hold === 'fire') { V.charging = false; V.charge = 0; if (V.hum) { V.hum.stop(); V.hum = null; } } else if (h.u && h.u.hold) V.keys.delete(h.u.hold); }
 
 // ---------- 声音：平时关着，打开了才建 ----------
 function audio() { if (!store.snd) return null; try { if (!V.ac) { V.ac = new (window.AudioContext || window.webkitAudioContext)(); V.gain = V.ac.createGain(); V.gain.gain.value = .22; V.gain.connect(V.ac.destination); } if (V.ac.state === 'suspended') V.ac.resume().catch(() => {}); return V.ac; } catch { return null; } }
@@ -388,7 +404,7 @@ const say = (i, kind) => { V.says[i] = { text: any(SAY[kind][i]), t: kind === 'h
 function event(e) {
   const m = V.m, f = m.f[e.i];
   if (e.t === 'turn') {
-    V.mouse = null; V.cam.dx = V.cam.dy = 0; store.save = pack(m); keep();
+    V.at = performance.now(); V.mouse = null; V.cam.dx = V.cam.dy = 0; store.save = pack(m); keep();
     V.banner = { t: 0, i: e.i, text: m.bot < 0 ? `轮到${NAME[e.i]}` : e.i === m.bot ? `${who(e.i)}在瞄准` : '到你了' };
   } else if (e.t === 'fire') { if (V.hum) { V.hum.stop(); V.hum = null; } V.kick[e.i] = 1; beep(e.k === 'big' ? 130 : 210, .16, 60, 'square', .5); const o = m.f[e.i]; for (let n = 0; n < 7; n++) bit(o.x + o.face * Math.cos(rad(o.ang)) * 58, o.y - GUN - Math.sin(rad(o.ang)) * 58, o.face * (40 + Math.random() * 90), -30 - Math.random() * 70, '#fff', 3 + Math.random() * 3, .45); }
   else if (e.t === 'charge') hum();
@@ -411,20 +427,29 @@ function bit(x, y, vx, vy, color, r, life, ink) { if (V.bits.length < 220) V.bit
 
 // ---------- 每一帧 ----------
 function frame(now) {
-  if (!V.on) return; V.raf = requestAnimationFrame(frame);
-  if (V.last && now - V.last < 11) return; const dt = V.last ? Math.min(.05, (now - V.last) / 1000) : 0; V.last = now;
+  if (!V.on) return; V.raf = requestAnimationFrame(frame); const slow = sending(), gap = slow ? 32 : V.mode === 1 ? 48 : 11;
+  if (V.last && now - V.last < gap && !(V.dirty && !slow)) return; const real = V.last ? (now - V.last) / 1000 : 0; V.last = now; V.dirty = false;
   try {
-    if (!document.hidden) { if (now - (V.noteAt || 0) > 800) { V.noteAt = now; watchPage(); size(); } if (V.W !== innerWidth || V.H !== innerHeight) size(); }
-    if (document.hidden || pageDialog()) { if (V.charging || V.keys.size) letGo(); V.stop = true; } else { V.stop = false; tick(dt); }
-    draw();
-  } catch (e) { console.error('小游戏出错，已关掉', e); store.save = null; keep(); close(); V = null; }   // 游戏坏了也不影响日报
+    V.stop = !!pageDialog(); if (V.stop || document.hidden) { if (V.charging || V.keys.size) letGo(); } else tick(Math.min(.05, real), Math.min(.3, real));
+    draw(); V.mode = V.stop ? 0 : lively(slow); if (!V.mode && !V.dirty) { cancelAnimationFrame(V.raf); V.raf = 0; }
+  } catch (e) { broken(e); }
 }
-function tick(dt) {
+function broken(e) { console.error('小游戏出错，已关掉', e); store.save = null; keep(); close(); V = null; }   // 游戏坏了也不影响日报
+// 2：有东西在动；1：轮到人想，只有纸片在飘，慢慢画；0：不动，不用画
+function lively(slow) {
+  const m = V.m, rest = V.bits.length || V.pops.length || V.shake > 0 || V.moving || V.pulse.some(x => x > 0) || V.kick.some(x => x > 0) || m.f.some((f, i) => V.show[i] !== f.hp);
+  if (V.scr !== 'play') return V.moving ? 2 : 0;
+  if (rest || V.look || V.banner || V.says.some(Boolean) || V.charging || V.keys.size || V.held.size) return 2;
+  if (m.phase === 'over') return m.t < 1.4 || m.f.some(f => f.air) ? 2 : 0;
+  if (!myTurn() || me().air) return 2;
+  return !slow && performance.now() - V.at < 5000 ? 1 : 0;
+}
+function tick(dt, real) {
   V.clock += dt; const m = V.m;
   for (const s of V.scraps) { s.x += ((m ? m.wind : 1) * 17 + 4) * dt; s.y += 14 * dt; s.r += dt * 1.6; if (s.x > W + 40) s.x = -30; if (s.x < -40) s.x = W + 30; if (s.y > 700) s.y = -120; }
   if (!m) return;
   V.shake = Math.max(0, V.shake - dt * 3.2); V.look = Math.max(0, V.look - dt);
-  for (const i of [0, 1]) { V.pulse[i] = Math.max(0, V.pulse[i] - dt * 2.6); V.kick[i] = Math.max(0, V.kick[i] - dt * 4); V.show[i] += (m.f[i].hp - V.show[i]) * Math.min(1, dt * 7); if (V.says[i] && (V.says[i].t += dt) > 1.7) V.says[i] = null; }
+  for (const i of [0, 1]) { V.pulse[i] = Math.max(0, V.pulse[i] - dt * 2.6); V.kick[i] = Math.max(0, V.kick[i] - dt * 4); V.show[i] += (m.f[i].hp - V.show[i]) * Math.min(1, dt * 7); if (Math.abs(m.f[i].hp - V.show[i]) < .2) V.show[i] = m.f[i].hp; if (V.says[i] && (V.says[i].t += dt) > 1.7) V.says[i] = null; }
   for (const b of V.bits) { b.t += dt; b.vy += 420 * dt; b.vx += windA(m) * dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.ink && b.t > .08 && solid(m, b.x, b.y)) { stain(b); b.t = 99; } }
   V.bits = V.bits.filter(b => b.t < b.life && b.y < H + 40); for (const p of V.pops) p.t += dt; V.pops = V.pops.filter(p => p.t < (p.blob ? .42 : 1.25));
   if (V.banner && (V.banner.t += dt) > 1.5) V.banner = null;
@@ -433,7 +458,7 @@ function tick(dt) {
       const f = me(), dir = (V.keys.has('right') ? 1 : 0) - (V.keys.has('left') ? 1 : 0);
       if (dir && !V.charging) { V.steps = (V.steps || 0) + dt * 62; while (V.steps >= 1) { V.steps--; const x = f.x; walk(m, m.turn, dir); V.roll[f.i] += (f.x - x) / 12; } V.cam.dx = V.cam.dy = 0; }
       const ud = (V.keys.has('up') ? 1 : 0) - (V.keys.has('down') ? 1 : 0); if (ud && V.clock - V.since > .28 && !V.charging) { V.turnAcc = (V.turnAcc || 0) + dt * 42; while (V.turnAcc >= 1) { V.turnAcc--; aimBy(ud); } }
-      if (V.charging) V.charge += dt;
+      if (V.charging) V.charge += real;   // 电脑慢、帧数少，力度也按真的时间走
     }
     if (V.freeze > 0) V.freeze -= dt; else if (!V.look) { V.acc += dt * SPEED; const x = m.f.map(f => f.x); while (V.acc >= STEP) { V.acc -= STEP; step(m); } if (m.bot === m.turn && m.phase === 'aim') V.roll[m.turn] += (m.f[m.turn].x - x[m.turn]) / 12; }
     const e = m.ev; m.ev = []; e.forEach(event); if (V.charging && m.phase !== 'aim') letGo();
@@ -447,7 +472,8 @@ function camera(dt) {
   if (hot) V.stay = { x: hot.x, y: hot.y }; else if (m.phase === 'aim') V.stay = null;
   const low = H - V.vh, tx = V.vw >= W ? (W - V.vw) / 2 : clamp(x - V.vw / 2 + c.dx, 0, W - V.vw), ty = Math.min(low, (s ? Math.min(low, y - V.vh * .22) : clamp(y - V.vh * .62, -200, low)) + c.dy);
   if (!s && m.phase === 'aim') { c.dx = clamp(c.dx, -W, W); c.dy = clamp(c.dy, -700, 700); }
-  const k = V.jump ? 1 : 1 - Math.exp(-dt * (s ? 9 : 5)); V.jump = false; c.x += (tx - c.x) * k; c.y += (Math.max(ty, -1500) - c.y) * k;
+  const k = V.jump ? 1 : 1 - Math.exp(-dt * (s ? 9 : 5)); V.jump = false; const gx = tx - c.x, gy = Math.max(ty, -1500) - c.y;
+  V.moving = Math.abs(gx) > .4 || Math.abs(gy) > .4; c.x += V.moving ? gx * k : gx; c.y += V.moving ? gy * k : gy; if (k === 1) V.moving = false;
 }
 const toWorld = (px, py) => ({ x: px / V.s + V.cam.x, y: (py - V.top) / V.s + V.cam.y });
 const toScreen = (x, y) => [(x - V.cam.x) * V.s, (y - V.cam.y) * V.s + V.top];
@@ -467,13 +493,13 @@ function paintLand() {
     for (let r = R - 8; r > 40; r -= 13) { c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); }
     c.fillStyle = YEL; c.beginPath(); c.arc(x, y, 34, 0, 7); c.fill(); c.strokeStyle = K; c.lineWidth = 3; c.stroke(); c.fillStyle = '#59646b'; c.beginPath(); c.arc(x, y, 20, 0, 7); c.fill(); c.stroke(); c.beginPath(); c.arc(x, y, R - 1.5, 0, 7); c.stroke();
   }
-  V.land = cv; V.lc = c; for (const [x, y, R, i] of V.m.holes) cut({ x, y, R, i }); paintBack();
+  V.land = cv; V.lc = c; V.rev++; for (const [x, y, R, i] of V.m.holes) cut({ x, y, R, i }); paintBack();
 }
 function cut({ x, y, R, i }) {
-  const c = V.lc; if (!c) return; c.save(); c.globalCompositeOperation = 'source-atop'; c.lineWidth = R < 20 ? 5 : 11; c.strokeStyle = INK[i]; c.beginPath(); c.arc(x, y, R + (R < 20 ? 1 : 2), 0, 7); c.stroke();
+  const c = V.lc; if (!c) return; V.rev++; c.save(); c.globalCompositeOperation = 'source-atop'; c.lineWidth = R < 20 ? 5 : 11; c.strokeStyle = INK[i]; c.beginPath(); c.arc(x, y, R + (R < 20 ? 1 : 2), 0, 7); c.stroke();
   c.lineWidth = 2.5; c.strokeStyle = K; c.beginPath(); c.arc(x, y, R + 1, 0, 7); c.stroke(); c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.arc(x, y, R, 0, 7); c.fill(); c.restore();
 }
-function stain(b) { const c = V.lc; c.save(); c.globalCompositeOperation = 'source-atop'; c.fillStyle = b.color; c.beginPath(); c.arc(b.x, b.y, b.r * 1.5, 0, 7); c.fill(); if (b.r > 4) c.fillRect(b.x - 1.5, b.y, 3, b.r * 4); c.restore(); }
+function stain(b) { const c = V.lc; V.rev++; c.save(); c.globalCompositeOperation = 'source-atop'; c.fillStyle = b.color; c.beginPath(); c.arc(b.x, b.y, b.r * 1.5, 0, 7); c.fill(); if (b.r > 4) c.fillRect(b.x - 1.5, b.y, 3, b.r * 4); c.restore(); }
 // 远处：印刷车间，只有两种颜色加网点
 function paintBack() {
   const cv = canvas(1900, 1000), c = cv.getContext('2d'), A = '#bcd4d8', B = '#abc7cc'; c.fillStyle = A;
@@ -537,15 +563,24 @@ function icon(c, k, x, y, col) {
 const text = (c, t, x, y, size, col = K, al = 'left', bold = true, max) => { c.font = `${bold ? '700 ' : ''}${size}px ${FONT}`; c.textAlign = al; c.textBaseline = 'middle'; c.fillStyle = col; if (max && c.measureText(t).width > max) { while (t.length > 2 && c.measureText(t + '…').width > max) t = t.slice(0, -1); t += '…'; } c.fillText(t, x, y); };
 const outlined = (c, t, x, y, size, col, al = 'center') => { c.font = `700 ${size}px ${FONT}`; c.textAlign = al; c.textBaseline = 'middle'; c.lineWidth = size / 4.5; c.strokeStyle = '#fff'; c.lineJoin = 'round'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
 
+// 不动的底：天、车间、地面。镜头和地面都没变就存成一张，直接贴，不用每帧重画
+function ground(c, ox, oy, bx, by) {
+  const z = V.P * V.s, w = V.cv.width, h = V.cv.height; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#cfe2e4'; c.fillRect(0, 0, w, h);
+  c.setTransform(z, 0, 0, z, ox, oy); if (V.bg) c.drawImage(V.bg, -150 + bx * .55, -90 + by * .55); c.drawImage(V.land, 0, 0, W, H); if (V.scr !== 'play') { c.fillStyle = '#59646b'; c.fillRect(-900, H - 1, W + 1800, 900); }
+}
 function draw() {
-  const c = V.c, m = V.m; V.ui = []; c.setTransform(V.D, 0, 0, V.D, 0, 0); c.fillStyle = '#cfe2e4'; c.fillRect(0, 0, V.W, V.H);
+  const c = V.c, m = V.m; V.ui = [];
   if (!m) { V.m = newMatch({ seed: 20261 }); V.demo = true; paintLand(); V.m.ev = []; V.jump = true; camera(0); return draw(); }
-  const calm = V.calm ??= !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches), q = calm ? 0 : V.shake * V.shake * 7, cam = V.cam;
-  c.save(); c.beginPath(); c.rect(0, V.top, V.W, V.H - V.top - (V.scr === 'play' ? V.bot : 0)); c.clip(); c.translate(Math.sin(V.clock * 91) * q, V.top + Math.cos(V.clock * 77) * q); c.scale(V.s, V.s);
-  if (V.bg) c.drawImage(V.bg, -150 - cam.x * .45, -90 - cam.y * .45);
-  c.translate(-cam.x, -cam.y);
+  const calm = V.calm ??= !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches), q = calm ? 0 : V.shake * V.shake * 7 * V.P, P = V.P, z = P * V.s, top = Math.round(V.top * P);
+  const ox = Math.round(-V.cam.x * z + Math.sin(V.clock * 91) * q), oy = Math.round(-V.cam.y * z + Math.cos(V.clock * 77) * q), is = [ox, oy, V.rev, V.scr === 'play', V.is].join();
+  c.save(); c.setTransform(P, 0, 0, P, 0, 0); c.beginPath(); c.rect(0, V.top, V.W, V.H - V.top - (V.scr === 'play' ? V.bot : 0)); c.clip();
+  if (is !== V.view) { V.view = is; V.same = false; ground(c, ox, top + oy, -ox / z, -oy / z); }
+  else {
+    if (!V.same) { const l = V.layer || (V.layer = canvas(1, 1)), h = V.cv.height - top; if (l.width !== V.cv.width || l.height !== h) { l.width = V.cv.width; l.height = h; } ground(l.getContext('2d', { alpha: false }), ox, oy, -ox / z, -oy / z); V.same = true; }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(V.layer, 0, top);
+  }
+  c.setTransform(z, 0, 0, z, ox, top + oy);
   for (const s of V.scraps) { c.save(); c.translate(s.x, s.y); c.rotate(s.r); c.scale(1, Math.cos(s.r * 1.7)); c.fillStyle = s.c; c.fillRect(-s.s / 2, -s.s / 2, s.s, s.s * .8); c.restore(); }
-  c.drawImage(V.land, 0, 0, W, H); if (V.scr !== 'play') { c.fillStyle = '#59646b'; c.fillRect(-900, H - 1, W + 1800, 900); }
   if (myTurn()) {
     const f = me(), o = gun(f), a = rad(f.ang);
     if (f.trace && f.trace.length > 4) { c.fillStyle = INK[f.i]; c.globalAlpha = .38; for (let i = 2; i < f.trace.length; i += 4) { c.beginPath(); c.arc(f.trace[i], f.trace[i + 1], 2.6, 0, 7); c.fill(); } c.globalAlpha = 1; }   // 上一炮怎么飞的
@@ -562,13 +597,16 @@ function draw() {
   }
   for (const [i, s] of V.says.entries()) if (s && s.t > 0 && m.f[i].hp > 0) bubble(c, m.f[i], s);
   for (const p of V.pops) if (p.text) { c.globalAlpha = clamp((1.25 - p.t) * 4, 0, 1); outlined(c, p.text, p.x, p.y - 34 * (1 - (1 - Math.min(1, p.t * 1.6)) ** 2), p.size / Math.min(1, Math.max(.7, V.s)), p.color); c.globalAlpha = 1; }
-  c.restore();
+  c.restore(); c.setTransform(P, 0, 0, P, 0, 0);
   if (V.scr === 'play') {
     // 看不见的：对手在哪边、炮弹飞多高
     const o = m.f[1 - m.turn], [ox, oy] = toScreen(o.x, o.y - 30); if (m.phase === 'aim' && o.hp > 0 && (ox < 0 || ox > V.W)) { const l = ox < 0, y = clamp(oy, V.top + 40, V.H - V.bot - 40); tag(c, l ? 10 : V.W - 10, y, l ? `← ${who(o.i)}` : `${who(o.i)} →`, l ? 'left' : 'right', PALE[o.i]); }
     const s = m.shots[0]; if (s) { const [sx, sy] = toScreen(s.x, s.y); if (sy < V.top + 4) tag(c, clamp(sx, 50, V.W - 50), V.top + 22, '↑ 还在天上', 'center', '#fff'); }
   }
-  bars(c, m); if (V.banner && V.scr === 'play' && m.phase === 'aim') { const b = V.banner, k = Math.min(1, b.t * 6) * clamp((1.5 - b.t) * 5, 0, 1); c.globalAlpha = k; const w = 190, x = V.W / 2 - w / 2, y = V.top + (V.low ? 8 : 24) - (1 - k) * 12; slab(c, x, y, w, 42, PALE[b.i]); text(c, b.text, V.W / 2, y + 22, 20, K, 'center'); c.globalAlpha = 1; }
+  // 上下两排：没变就留着上一帧的
+  const cover = V.scr !== 'play' || m.phase === 'over', now = JSON.stringify([V.is, V.scr, V.stop, store.snd, m.turn, m.phase, m.wind, m.bot, m.f.map(f => [f.hp, f.ang, f.kind, f.legs, f.left, f.last]), V.show.map(x => x.toFixed(2)), V.charging && gauge(V.charge).toFixed(2), m.pow, V.over && V.over.id, [...V.held.values()].map(h => h.u && h.u.id), [...V.keys], V.touch]);
+  if (cover || now !== V.barsAre) { bars(c, m); V.barsUi = V.ui.slice(); V.barsAre = cover ? '' : now; } else V.ui = V.barsUi.slice();
+  if (V.banner && V.scr === 'play' && m.phase === 'aim') { const b = V.banner, k = Math.min(1, b.t * 6) * clamp((1.5 - b.t) * 5, 0, 1); c.globalAlpha = k; const w = 190, x = V.W / 2 - w / 2, y = V.top + (V.low ? 8 : 24) - (1 - k) * 6; slab(c, x, y, w, 42, PALE[b.i]); text(c, b.text, V.W / 2, y + 22, 20, K, 'center'); c.globalAlpha = 1; }
   if (V.scr === 'menu') menu(c); else if (m.phase === 'over' && m.t > 1.2) over(c);
   if (V.note) note(c); if (V.stop) { slab(c, V.W / 2 - 90, V.H / 2 - 22, 180, 44, YEL); text(c, '先停着', V.W / 2, V.H / 2, 19, K, 'center'); }
 }
