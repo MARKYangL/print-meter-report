@@ -6,6 +6,7 @@
 <title>打印米数</title>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --text:#1d2329; --muted:#6b7480; --accent:#2563eb; --warn:#c2410c; --ok:#15803d; }
+  :root { --grip:#9aa3ae; --dash:#c4cad3; --rule:#d0d5dc; --hov:#eef4ff; --wbg:#fff7ed; --wline:#fdba74; --wtext:#9a3412; --ibg:#eff6ff; --iline:#93c5fd; --itext:#1e3a8a; --ebg:#fef2f2; --eline:#fca5a5; --etext:#991b1b; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif; background:var(--bg); color:var(--text); font-size:15px; }
   .wrap { max-width:1280px; margin:0 auto; padding:20px 16px 60px; }
@@ -120,29 +121,312 @@
   @keyframes fxStars { from { transform:translateX(-120px); } to { transform:none; } }
   @keyframes fxScan { from { transform:translateX(-100%); } to { transform:translateX(265%); } }
   @media (prefers-reduced-motion: reduce) { .fx *, .fx *::before, .fx *::after { animation:none !important; transition:none !important; } .fx-fill::after { display:none; } .fx-scan { left:31%; } }
+  /* ===== 外观（更多 → 外观）。没选时（页面上没有 data-look）除了「外观」窗口自己，下面一条都不起作用。会动的光在上面的脚本里算，和插件、排版工具是同一套 ===== */
+  [data-look="cockpit"] { color-scheme:dark; --bg:#050b13; --card:#0a1826; --menu:#0e2234; --line:#1f4359; --text:#e4f4fc; --muted:#a6c6d6; --accent:#35d6ff; --warn:#ffb648; --ok:#3ee6a2; --edge:#2a6482; --lo:#04090f; --soft:#10273b; --soft2:#1f4a63; --in:#6fa3bd; --grip:#6fa3bd; --dash:#6fa3bd; --rule:var(--edge); --hov:var(--soft2); --on:#021018; --red:#ff7f7a;
+    --wbg:#0e2234; --wline:#b98233; --wtext:#ffd08a; --ibg:#0e2234; --iline:#2a6482; --itext:#bfe9f8; --ebg:#2a1620; --eline:#c2565a; --etext:#ffb3b0; --digits:"Bahnschrift SemiCondensed","Bahnschrift","DIN Alternate","Roboto Condensed","Microsoft YaHei",sans-serif; --r:0px; }
+  [data-look="aurora"] { color-scheme:dark; --bg:#080a20; --card:#13163a; --menu:#1d2150; --line:#30346d; --text:#f4f3ff; --muted:#c6c8ee; --accent:#a3c2ff; --warn:#ffc876; --ok:#4befb2; --edge:#4a4f9a; --lo:#05061a; --soft:#1e2252; --soft2:#3b4190; --in:#9094d6; --grip:#9094d6; --dash:#9094d6; --rule:var(--edge); --hov:var(--soft2); --on:#0a0a28; --red:#ff8fa3;
+    --wbg:#1d2150; --wline:#c79a55; --wtext:#ffdca6; --ibg:#1d2150; --iline:#6d78cf; --itext:#d7deff; --ebg:#331a3c; --eline:#cf6a86; --etext:#ffbecb; --digits:"Segoe UI Variable Display Light","Segoe UI Light","Helvetica Neue","Inter Light","Inter","Microsoft YaHei",sans-serif; --r:10px; }
+  [data-look="molten"] { color-scheme:dark; --bg:#0b0908; --card:#1b1613; --menu:#2b231d; --line:#40332a; --text:#fcf1e5; --muted:#d3bba5; --accent:#ffb23c; --warn:#ffe27d; --ok:#8fe58c; --edge:#6b4e34; --lo:#050403; --soft:#29211b; --soft2:#5a4432; --in:#a9865f; --grip:#a9865f; --dash:#a9865f; --rule:var(--edge); --hov:var(--soft2); --on:#220e00; --red:#ff7f72;
+    --wbg:#2b231d; --wline:#c79a3f; --wtext:#ffe6a0; --ibg:#2b231d; --iline:#8a6844; --itext:#f3dcc3; --ebg:#351712; --eline:#d2563f; --etext:#ffb9ac; --digits:"Segoe UI Black","Arial Black","Inter Black","Inter","Microsoft YaHei",sans-serif; --r:3px; }
+  .look-sky, .look-scene { display:none; }
+  [data-look] { background:var(--bg); }
+  [data-look] body { background:transparent; }
+  [data-look] .look-sky, [data-look] .look-scene { display:block; pointer-events:none; overflow:hidden; contain:strict; z-index:-1; }
+  [data-look] .look-sky { position:fixed; inset:0; background:var(--bg); }
+  [data-look] .look-scene { position:absolute; top:0; left:0; right:0; height:150px; -webkit-mask-image:linear-gradient(#000 62%,transparent); mask-image:linear-gradient(#000 62%,transparent); }
+  [data-look] .look-scene::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,var(--bg) calc(var(--words,0px) + 10px),transparent calc(var(--words,0px) + 170px)); opacity:.84; }   /* 字下面压暗，光从字的右边亮起来 */
+  [data-look="aurora"] .look-sky canvas { opacity:.86; }
+  .look-sky canvas, .look-scene canvas { position:absolute; top:0; left:0; width:100%; height:100%; }
+  [data-look="cockpit"] .look-sky::after { content:""; position:absolute; inset:0; background:radial-gradient(circle at 1px 1px,rgba(120,210,250,.16) 0 .7px,transparent 1.1px) 0 0/11px 11px; }
+  [data-look] h1 { font-size:26px; letter-spacing:.5px; }
+  [data-look] .sub { max-width:600px; line-height:1.6; text-shadow:0 0 6px var(--bg); }
+  [data-look="cockpit"] h1 { padding-left:14px; background:linear-gradient(var(--accent),var(--accent)) 0 55%/4px 24px no-repeat; }
+  [data-look="cockpit"] h1, [data-look="aurora"] h1 { text-shadow:0 0 18px var(--bg); }
+  [data-look="molten"] h1 { text-shadow:0 2px 0 #000,0 0 16px #000; }
+  [data-look] .wrap { position:relative; }
+  /* 面板 */
+  [data-look] :is(.card,.bar,dialog) { color:var(--text); }
+  [data-look] dialog::backdrop { background:rgba(2,3,8,.66); }
+  [data-look] .bar { position:relative; z-index:5; }
+  [data-look="cockpit"] .bar { background:none; border-color:transparent; isolation:isolate; }
+  [data-look="cockpit"] .bar::before { content:""; position:absolute; inset:-1px; z-index:-1; }
+  [data-look="cockpit"] :is(.card,dialog), [data-look="cockpit"] .bar::before {
+    --c:14px; border:1px solid transparent; border-radius:0; clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));
+    background:linear-gradient(135deg,var(--accent) 11.2px,transparent 11.9px) border-box,linear-gradient(315deg,var(--accent) 11.2px,transparent 11.9px) border-box,linear-gradient(var(--card),var(--card)) padding-box,
+      radial-gradient(170px 80px at 0 0,var(--accent),transparent) border-box,radial-gradient(170px 80px at 100% 100%,var(--accent),transparent) border-box,linear-gradient(var(--edge),var(--edge)) border-box; }
+  [data-look="aurora"] :is(.card,.bar,dialog) { border:1px solid transparent; border-radius:18px;
+    background:linear-gradient(180deg,rgba(150,170,255,.13),transparent 24px) padding-box,linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(120deg,#5fe9c4,#5fb4f5 32%,#7f78e8 66%,#cf78d6) border-box;
+    box-shadow:0 16px 38px -16px rgba(0,0,0,.85),0 0 30px -10px rgba(110,150,255,.6); }
+  [data-look="molten"] :is(.card,.bar,dialog) { --n:radial-gradient(circle at 40% 35%,#e6c492 0 .9px,#8c6842 2px,#2a1c12 3px,transparent 3.6px); border:1px solid #050403; border-radius:6px;
+    background:var(--n) 4px 4px/9px 9px no-repeat,var(--n) calc(100% - 4px) 4px/9px 9px no-repeat,var(--n) 4px calc(100% - 4px)/9px 9px no-repeat,var(--n) calc(100% - 4px) calc(100% - 4px)/9px 9px no-repeat,linear-gradient(180deg,rgba(255,226,190,.055),transparent 40px),var(--card);
+    box-shadow:inset 0 1px 0 #a17c54,inset 1px 0 0 #59422f,inset -1px 0 0 #59422f,inset 0 -1px 0 #38291e,0 12px 26px -8px #000; }
+  [data-look] #moreMenu { background:var(--menu); border-color:var(--edge); box-shadow:0 18px 36px -8px #000; border-radius:var(--r); }
+  [data-look="cockpit"] #moreMenu { border-top:2px solid var(--accent); }
+  [data-look] #moreMenu button { box-shadow:none; }
+  [data-look] #moreMenu button:hover, [data-look] #moreMenu button:focus-visible { background:var(--soft2); }
+  [data-look="cockpit"] .card { outline-offset:-4px; }
+  /* 大数字 */
+  [data-look] .grand { border-left-color:var(--edge); padding-left:14px; }
+  [data-look] :is(.grand b,.card-h .tot b) { font-family:var(--digits); font-weight:400; line-height:1; font-variant-numeric:tabular-nums; margin:0 3px; }
+  [data-look] .grand b { font-size:36px; } [data-look] .card-h .tot b { font-size:29px; }
+  [data-look="cockpit"] :is(.grand b,.card-h .tot b) { color:#ddf8ff; text-shadow:0 0 3px rgba(53,214,255,.9),0 0 16px rgba(53,214,255,.7); }
+  [data-look="aurora"] :is(.grand b,.card-h .tot b) { color:#bfe0ff; font-weight:300; letter-spacing:-.5px; background:linear-gradient(95deg,#7cffd8,#9ed0ff 48%,#f0b4ff); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+  [data-look="aurora"] .grand b { font-size:40px; } [data-look="aurora"] .card-h .tot b { font-size:32px; }
+  [data-look="molten"] :is(.grand b,.card-h .tot b) { color:#ffc561; font-weight:900; background:linear-gradient(180deg,#fff3cf 12%,#ffc353 52%,#e27d16 92%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; filter:drop-shadow(0 2px 0 #000); }
+  [data-look="molten"] .grand b { font-size:31px; } [data-look="molten"] .card-h .tot b { font-size:25px; }
+  /* 按钮。x＝不做成按钮样子的那几个 */
+  [data-look="cockpit"] button:not(#moreMenu *,.link,.rm,.fx *) { --b:8px; --f:#0c2131; --e:var(--edge); color:var(--text); border:1px solid transparent; border-radius:0; clip-path:polygon(var(--b) 0,100% 0,100% calc(100% - var(--b)),calc(100% - var(--b)) 100%,0 100%,0 var(--b));
+    background:linear-gradient(135deg,var(--e) 6.8px,transparent 7.4px) border-box,linear-gradient(315deg,var(--e) 6.8px,transparent 7.4px) border-box,linear-gradient(var(--accent),var(--accent)) left bottom/2.5px 13px no-repeat border-box,linear-gradient(var(--f),var(--f)) padding-box,linear-gradient(var(--e),var(--e)) border-box; }
+  [data-look="cockpit"] button:not(#moreMenu *,.link,.rm,.fx *):hover:not(:disabled) { --f:#143b52; --e:var(--accent); }
+  [data-look="cockpit"] button.primary:not(#moreMenu *,.link,.rm,.fx *) { background:linear-gradient(0deg,rgba(2,16,24,.36) 3px,transparent 3px),linear-gradient(180deg,#7ce9ff,#25bde8)!important; color:var(--on); font-weight:700; }
+  [data-look="cockpit"] button.primary:not(#moreMenu *,.link,.rm,.fx *):hover:not(:disabled) { background:linear-gradient(0deg,rgba(2,16,24,.36) 3px,transparent 3px),linear-gradient(180deg,#c5f6ff,#5cdcff)!important; }
+  [data-look="aurora"] button:not(#moreMenu *,.link,.rm,.fx *) { color:var(--text); border:1px solid transparent; border-radius:999px; background:linear-gradient(180deg,#30367a,#1a1e4c) padding-box,linear-gradient(180deg,#c3caf5,#4b4f96) border-box; box-shadow:0 5px 14px -6px #000; }
+  [data-look="aurora"] button:not(#moreMenu *,.link,.rm,.fx *):hover:not(:disabled) { background:linear-gradient(180deg,#444ba0,#262b68) padding-box,linear-gradient(180deg,#ffffff,#7f86d8) border-box; }
+  [data-look="aurora"] button.primary:not(#moreMenu *,.link,.rm,.fx *) { color:var(--on); font-weight:700; background:linear-gradient(180deg,rgba(255,255,255,.62),rgba(255,255,255,.06) 46%,transparent 47%),linear-gradient(95deg,#35f0b4,#36c8ff 30%,#8e9bff 62%,#ec90ea)!important; border-color:transparent!important; box-shadow:0 0 18px -2px rgba(90,190,255,.75); }
+  [data-look="aurora"] button.primary:not(#moreMenu *,.link,.rm,.fx *):hover:not(:disabled) { background:linear-gradient(180deg,rgba(255,255,255,.8),rgba(255,255,255,.2) 46%,rgba(255,255,255,.14) 47%),linear-gradient(95deg,#5ff7c8,#6ad9ff 30%,#aab4ff 62%,#f5b1f3)!important; }
+  [data-look="molten"] button:not(#moreMenu *,.link,.rm,.fx *) { color:var(--text); border:1px solid #070504; border-radius:4px; background:linear-gradient(180deg,#51402f,#2a211b); box-shadow:inset 0 1px 0 #b18b62,inset 0 0 0 1px rgba(177,139,98,.22),0 3px 0 #070504,0 6px 10px -2px #000; }
+  [data-look="molten"] button:not(#moreMenu *,.link,.rm,.fx *):hover:not(:disabled) { background:linear-gradient(180deg,#6c5640,#392d24); }
+  [data-look="molten"] button.primary:not(#moreMenu *,.link,.rm,.fx *) { color:var(--on); font-weight:800; background:linear-gradient(180deg,rgba(255,252,232,.5),rgba(255,255,255,0) 55%,rgba(140,44,0,.22)),linear-gradient(95deg,#ff9a34,#ffc04c 38%,#ffd978 58%,#ffa63a)!important; border-color:transparent!important; box-shadow:inset 0 1px 0 #fff6d8,0 3px 0 #7a3606,0 6px 14px -2px rgba(255,120,20,.45); }
+  [data-look="molten"] button.primary:not(#moreMenu *,.link,.rm,.fx *):hover:not(:disabled) { background:linear-gradient(180deg,rgba(255,252,232,.75),rgba(255,255,255,.2) 55%,rgba(140,44,0,.1)),linear-gradient(95deg,#ff9a34,#ffc04c 38%,#ffd978 58%,#ffa63a)!important; }
+  [data-look="molten"] button:not(#moreMenu *,.link,.rm,.fx *):active:not(:disabled) { transform:translateY(2px); box-shadow:inset 0 1px 0 #b18b62,0 1px 0 #070504; }
+  [data-look] button:disabled { opacity:.55; }
+  [data-look] button:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+  [data-look] .card-h .rm { color:var(--in); } [data-look] .card-h .rm:hover { color:var(--red); }
+  /* 框、表格、拖放 */
+  [data-look] :is(input[type=text],input[type=time],input[type=date],input[type=password],select) { background:var(--lo); color:var(--text); border-color:var(--edge); border-radius:var(--r); }
+  [data-look] :is(input,select,textarea):focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
+  [data-look] .card-h .mname { background:transparent; border-color:transparent; }
+  [data-look] .card-h .mname:hover, [data-look] .card-h .mname:focus { border-color:var(--in); background:var(--lo); }
+  [data-look] textarea { background:var(--lo); color:var(--text); }
+  [data-look] th { background:var(--soft); }
+  [data-look] tbody tr:hover td { background:color-mix(in srgb,var(--soft) 70%,transparent); }
+  [data-look] input.mtr { background:transparent; border-color:transparent; border-radius:var(--r); font-family:var(--digits); font-size:17px; }
+  [data-look="aurora"] input.mtr { font-weight:400; } [data-look="cockpit"] input.mtr { font-weight:400; font-size:18px; } [data-look="molten"] input.mtr { font-weight:900; font-size:15px; }
+  [data-look] input.mtr:hover, [data-look] input.mtr:focus { background:var(--lo); border-color:var(--in); }
+  [data-look] input.mtr.edited { color:var(--warn); background:var(--lo); }
+  [data-look] .dup { color:var(--warn); }
+  [data-look] :is(.drop,.drop-row .hand,#ftDrop) { border-color:var(--in)!important; }
+  [data-look="cockpit"] .drop { border-radius:0; } [data-look="aurora"] .drop { border-radius:14px; } [data-look="molten"] .drop { border-radius:4px; background:var(--lo); box-shadow:inset 0 2px 8px #000; }
+  [data-look] .drop:hover { background:var(--soft); }
+  [data-look] .drop.over { background:var(--soft2); border-color:var(--accent)!important; color:var(--text); }
+  [data-look] a { color:var(--accent); }
+  [data-look] input[type=checkbox], [data-look] input[type=radio] { accent-color:var(--accent); }
+  [data-look] .tool p { background:var(--soft); } [data-look] .tool p.bad { background:var(--wbg); color:var(--wtext); }
+  [data-look] ::-webkit-scrollbar { width:11px; height:11px; } [data-look] ::-webkit-scrollbar-thumb { background:var(--in); border-radius:var(--r); border:2px solid var(--bg); } [data-look] ::-webkit-scrollbar-track { background:transparent; }
+  /* 传文件的进度框 */
+  [data-look] .fx { color:var(--text); }
+  [data-look] .fx-p { font-family:var(--digits); font-size:42px; line-height:1.05; font-weight:400; }
+  [data-look="cockpit"] .fx { border-radius:0; border:1px solid var(--accent); background:linear-gradient(160deg,#0b2336,#050d16); box-shadow:0 0 0 1px #02060a,0 10px 30px -4px #000,inset 0 0 30px -12px rgba(53,214,255,.6); }
+  [data-look="cockpit"] :is(.fx-tube,.fx-bar::before) { border-radius:0; } [data-look="cockpit"] .fx-bar::before { box-shadow:0 0 16px 0 rgba(53,214,255,.6); }
+  [data-look="cockpit"] .fx-tube { -webkit-mask-image:repeating-linear-gradient(105deg,#000 0 7px,transparent 7px 10px); mask-image:repeating-linear-gradient(105deg,#000 0 7px,transparent 7px 10px); border:0; background:#143044; }
+  [data-look="cockpit"] .fx-tube::before { display:none; }
+  [data-look="cockpit"] .fx-fill { border-radius:0; } [data-look="cockpit"] .fx-fill::before { background:linear-gradient(90deg,#1497c4,#35d6ff 25%,#8df2ff 50%,#35d6ff 75%,#1497c4); }
+  [data-look="aurora"] .fx { border-radius:18px; border-color:transparent; background:linear-gradient(160deg,#1c2156,#0c0e2c) padding-box,linear-gradient(120deg,#5fe9c4,#5fb4f5 32%,#7f78e8 66%,#cf78d6) border-box; }
+  [data-look="aurora"] .fx-p { font-weight:300; }
+  [data-look="aurora"] .fx-fill::before { background:linear-gradient(90deg,#35f0b4,#36c8ff 13%,#8e86ff 26%,#e77be6 37%,#8e86ff 45%,#35f0b4 50%,#36c8ff 63%,#8e86ff 76%,#e77be6 87%,#8e86ff 95%,#35f0b4); }
+  [data-look="aurora"] .fx-tube::after { content:""; position:absolute; z-index:2; left:4px; right:4px; top:2px; height:6px; border-radius:6px; background:linear-gradient(rgba(255,255,255,.6),rgba(255,255,255,.06)); }
+  [data-look="molten"] .fx { border-radius:6px; border-color:#050403; background:linear-gradient(170deg,#2f251e,#14100d); box-shadow:inset 0 1px 0 #c59c6e,inset 0 0 0 1px #59422f,0 12px 30px -4px #000; }
+  [data-look="molten"] .fx-p { font-weight:900; font-size:37px; color:#ffd27a; text-shadow:0 2px 0 #000,0 0 18px rgba(255,120,20,.8); } [data-look="molten"] :is(.fx-p i,.fx-sp) { color:#ffc561; }
+  [data-look="molten"] :is(.fx-lf,.fx-am,.fx-info span) { color:var(--muted); } [data-look="molten"] .fx-files summary { color:var(--accent); }
+  [data-look="molten"] .fx-bar::before { border-radius:3px; box-shadow:0 0 18px 1px rgba(255,110,20,.75); } [data-look="molten"] .fx-tube { border-radius:3px; border-color:#7a5c3e; background:#050302; box-shadow:inset 0 2px 5px #000; }
+  [data-look="molten"] .fx-tube::before { background:radial-gradient(circle,#ffb347 0 1px,transparent 1.6px) 0 -3px/40px 14px,radial-gradient(circle,#ff6a1e 0 1px,transparent 1.6px) 17px 4px/60px 11px; }
+  [data-look="molten"] .fx-fill { border-radius:0 2px 2px 0; } [data-look="molten"] .fx-fill::before { background:linear-gradient(90deg,#b52a06,#f05a10 13%,#ffab30 26%,#ffe08a 37%,#ff9a24 45%,#b52a06 50%,#f05a10 63%,#ffab30 76%,#ffe08a 87%,#ff9a24 95%,#b52a06); }
+  [data-look="molten"] .fx-scan { background:linear-gradient(90deg,transparent,rgba(240,90,16,.7) 45%,#ffe6a8 92%,transparent); }
+  [data-look="molten"] .fx button { color:var(--text); background:#3b2e25; border-color:#7a5c3e; }
+  [data-look-still] .fx * , [data-look-still] .fx *::before, [data-look-still] .fx *::after { animation:none!important; } [data-look-still] .fx-fill::after { display:none; }
+  /* 「外观」窗口 */
+  .looks { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; margin-top:14px; }
+  .look { position:relative; display:block; cursor:pointer; text-align:center; font-size:14px; }
+  .look input { position:absolute; opacity:0; width:1px; height:1px; }
+  .look-pick { position:relative; display:block; height:88px; margin-bottom:7px; overflow:hidden; border-radius:9px; }
+  .look-pick b { position:absolute; right:14px; bottom:9px; font-size:32px; line-height:1; }
+  .look-pick[data-pick=classic] { background:linear-gradient(#fff,#fff) 12px 14px/62% 18px no-repeat,linear-gradient(#fff,#fff) 12px 40px/62% 34px no-repeat,#f0f2f5; box-shadow:inset 0 0 0 1px #cfd5dd; } .look-pick[data-pick=classic] b { color:#2563eb; font-size:26px; }
+  .look-pick[data-pick=cockpit] { border-radius:0; clip-path:polygon(13px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 13px); background:linear-gradient(135deg,#35d6ff 10.4px,transparent 11px),linear-gradient(315deg,#35d6ff 10.4px,transparent 11px),repeating-linear-gradient(90deg,rgba(53,214,255,.6) 0 1px,transparent 1px 8px) 0 56%/100% 7px no-repeat,radial-gradient(60% 90% at 76% 10%,#1287c0,transparent),#050b13; }
+  .look-pick[data-pick=cockpit] b { font-family:"Bahnschrift SemiCondensed","Bahnschrift","Roboto Condensed",sans-serif; font-weight:400; font-size:36px; color:#ddf8ff; text-shadow:0 0 12px #35d6ff; }
+  .look-pick[data-pick=aurora] { border-radius:16px; background:linear-gradient(0deg,#080a20 38%,transparent 62%),repeating-linear-gradient(90deg,rgba(8,10,32,.38) 0 3px,transparent 7px 12px),linear-gradient(95deg,#2fd9a4,#2fa9e6 32%,#7f78ee 64%,#d873d6); box-shadow:inset 0 0 0 1px rgba(200,210,255,.4); }
+  .look-pick[data-pick=aurora] b { font-family:"Segoe UI Light","Inter Light","Inter",sans-serif; font-weight:300; font-size:38px; color:#bfe0ff; }
+  .look-pick[data-pick=molten] { border-radius:5px; background:linear-gradient(0deg,rgba(11,9,8,.93) 34%,transparent 72%),linear-gradient(118deg,transparent 20%,#ffb23c 20.8% 22%,transparent 23%),linear-gradient(64deg,transparent 40%,#ff7a1e 40.8% 42.2%,transparent 43%),linear-gradient(101deg,transparent 61%,#ffd268 61.8% 63.4%,transparent 64.2%),linear-gradient(172deg,transparent 40%,#e0530f 42% 45%,transparent 47%),#1d1713; box-shadow:inset 0 0 0 1px #7d5c3d; }
+  .look-pick[data-pick=molten] b { font-family:"Segoe UI Black","Inter Black","Inter",sans-serif; font-weight:900; font-size:30px; color:#ffc353; text-shadow:0 2px 0 #000; }
+  .look input:checked + .look-pick { clip-path:none; outline:3px solid var(--accent); outline-offset:3px; }
+  .look input:focus-visible + .look-pick { clip-path:none; outline:3px dashed var(--text); outline-offset:3px; }
+  .look input:checked ~ span:last-child { font-weight:700; }
+  .look input:checked ~ span:last-child::before { content:"✓ "; }
+  @media (forced-colors:active) { [data-look] .look-sky, [data-look] .look-scene { display:none; } [data-look] * { clip-path:none!important; -webkit-text-fill-color:currentColor!important; } }
 </style>
+<script data-part="looks">
+// 三套外观的“光”：算成很小的一张图再放大，又软又省力（老电脑一张不到 1 毫秒）。和「蒙泰批量排版」里 Looks.ps1、打印计划插件里 looks.js 是同一套算法，改一边要两边一起改。
+const LookPaint = (() => {
+  const FLOW = [[53, 240, 180], [54, 200, 255], [142, 134, 255], [231, 123, 230], [255, 159, 184]];
+  const { sin, cos, exp, pow, min, max, floor, hypot, imul } = Math;
+  const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v, step = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+  const hash = (x, y, k) => { let h = imul(x, 374761393) + imul(y, 668265263) + imul(k, 1442695041) | 0; h = imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0 & 0xffffff) / 16777216; };
+  const c = [0, 0, 0];
+  // 极光：下缘亮、往上拉出一道道光的帘子，颜色顺着横向流过去。x：0 到 1；wide：有多少个 1000 像素宽；foot：下缘的高度
+  function curtain(x, v, t, end, wide, foot, tall) {
+    let r = 0, g = 0, b = 0; const s = x * wide;
+    for (let k = 0; k < 3; k++) {
+      const d = (foot - .13 * k * tall + tall * (.15 * sin(6.1 * s + t * (.40 + .09 * k) + k * 2.1) + .06 * sin(15 * s - t * .6 + k)) - v) / tall; if (d < -.10) continue;
+      const veil = d < 0 ? pow(1 + d / .10, 2) : .42 * exp(-d * 1.5) + .75 * exp(-d * 9), fold = s * 70 + 5 * sin(7 * s + t * .5 + k) + 2.2 * sin(23 * s - t * .8);
+      const a = veil * (.60 + .28 * sin(fold) + .16 * sin(fold * 2.7 + k)) * (.25 + .95 * (.5 + .5 * sin(4.1 * s - t * .33 + k * 2.2))) * (k ? .72 : 1);
+      const h = clamp(x * .95 + .16 * sin(t * .23 + k) + (d > 0 ? d * .45 : 0)) * 4, i = min(3, floor(h)), m = h - i, p = FLOW[i], q = FLOW[i + 1];
+      r += a * (p[0] + (q[0] - p[0]) * m); g += a * (p[1] + (q[1] - p[1]) * m); b += a * (p[2] + (q[2] - p[2]) * m);
+    }
+    c[0] = 8 + 232 * (1 - exp(-r * end / 190)); c[1] = 10 + 235 * (1 - exp(-g * end / 190)); c[2] = 32 + 218 * (1 - exp(-b * end / 175));
+  }
+  // quiet(x, v)：0 到 1，写着字的地方光收一收
+  const SOFT = {
+    aurora: {
+      banner(x, v, t, wide, q) { curtain(x, v + .27 * q, t, (1 - step(.70 - .30 * q, 1 - .42 * q, v)) * (1 - .48 * q), wide, .74, 1); },
+      sky(x, v, t, wide, q, tall) {                       // 整页：三团光慢慢换位置
+        const u = x * wide / tall, w = wide / tall;
+        const l = exp(-pow((u - w * (.10 + .16 * sin(t * .19))) * 1.5, 2) - pow((v - .74 - .16 * sin(t * .23)) * 2.1, 2)), r = exp(-pow((u - w * (.94 - .18 * sin(t * .17 + 1))) * 1.4, 2) - pow((v - .46 - .2 * sin(t * .21)) * 1.9, 2)), m = exp(-pow((u - w * (.5 + .3 * sin(t * .13 + 2))) * 1.3, 2) - pow((v - 1.06) * 2.6, 2));
+        c[0] = 8 + 2 * l + 58 * r + 18 * m; c[1] = 10 + 52 * l + 11 * r + 18 * m; c[2] = 32 + 45 * l + 55 * r + 70 * m;
+      },
+    },
+    cockpit: {
+      banner(x, v, t, wide, q) {
+        const end = (1 - step(.70 - .34 * q, 1 - .44 * q, v)) * (1 - .30 * q), core = exp(-pow((x - .70) * 2.6, 2) - pow((v - .30) * 1.6, 2)), left = exp(-pow((x - .05) * 3.4, 2) - pow((v - .1) * 1.5, 2));
+        const s = t * .105 % 1.5 - .25, beam = exp(-pow((x - s) * (x < s ? 5 : 26), 2));
+        c[0] = 5 + end * (10 * core + 4 * left + 22 * beam); c[1] = 11 + end * (74 * core + 34 * left + 120 * beam); c[2] = 19 + end * (112 * core + 60 * left + 158 * beam);
+      },
+      sky(x, v, t) {                                      // 整页：一道光从上往下扫，很淡
+        const s = t * .07 % 1.5 - .25, beam = exp(-pow((v - s) * (v < s ? 4 : 22), 2)), a = exp(-pow((x - 1) * 1.7, 2) - pow(v * 1.9, 2)), b = exp(-pow(x * 1.9, 2) - pow((v - 1) * 2.2, 2));
+        c[0] = 5 + 6 * a + 2 * b + 3 * beam; c[1] = 11 + 38 * a + 24 * b + 20 * beam; c[2] = 19 + 60 * a + 40 * b + 30 * beam;
+      },
+    },
+    molten: {
+      heat(u, v, t) { const a = .5 + .5 * sin(2.3 * u + 1.4 * sin(3.1 * v + t * .5) - t * .62), b = .5 + .5 * sin(3.9 * u - 4 * v + t * .85 + 1.1 * sin(1.3 * u - t * .3)); return clamp(.25 + .5 * a * b + .4 * a * a); },
+      banner(x, v, t, wide, q, tall) {
+        const top = step(.05, .26, v); let h = clamp(this.heat(x * wide / tall, v, t) - .15 * v) * (1 - .60 * step(.55, 1, v)) * (1 - .35 * q * top); const dim = (1 - .62 * q * top) * (1 - .86 * q * step(.36, .56, v));
+        c[0] = 11 + dim * (59 + 185 * pow(h, .55)); c[1] = 9 + dim * (3 + 205 * pow(h, 1.35)); c[2] = 8 + dim * 112 * pow(h, 3.2);
+      },
+      sky(x, v, t, wide, q, tall) {                       // 整页：石板缝里的余火，越往下越亮
+        const h = this.heat(x * wide * 7, v * tall * 5, t) * (.30 + .55 * v);
+        c[0] = 26 + 130 * pow(h, .8); c[1] = 11 + 52 * pow(h, 1.2); c[2] = 7 + 8 * h;
+      },
+    },
+  };
+  function soft(look, kind, w, h, t, wide, tall, quiet) {
+    const out = new Uint8ClampedArray(w * h * 4), f = SOFT[look];
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+      const u = (x + .5) / w, v = (y + .5) / h; f[kind](u, v, t, wide, quiet ? quiet(u, v) : 0, tall);
+      const n = hash(x, y, 7) - .5; out[i] = c[0] + n; out[i + 1] = c[1] + n; out[i + 2] = c[2] + n; out[i + 3] = 255;
+    }
+    return out;
+  }
+  // 黑色石板，中间留着缝，下面的火从缝里透出来。tile：四边接得上，可以平铺（宽高要是 cell 的整数倍）
+  function slabs(w, h, cell, open, tile) {
+    const d = new Uint8ClampedArray(w * h * 4), nx = tile ? w / cell : 1e6, ny = tile ? h / cell : 1e6, wrap = (n, m) => tile ? (n % m + m) % m : n, P = 2 * Math.PI;
+    for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++, k += 4) {
+      const px = x / cell + .10 * sin(tile ? y / h * P * 5 : y * .11), py = y / cell + .10 * sin(tile ? x / w * P * 5 : x * .083), cx = floor(px), cy = floor(py);
+      let f1 = 9, f2 = 9, ax = 0, ay = 0, bx = 0, by = 0, id = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const gx = wrap(cx + i, nx), gy = wrap(cy + j, ny), qx = cx + i + .12 + .76 * hash(gx, gy, 1) - px, qy = cy + j + .12 + .76 * hash(gx, gy, 2) - py, q = hypot(qx, qy);
+        if (q < f1) { f2 = f1; bx = ax; by = ay; f1 = q; ax = qx; ay = qy; id = gx * 31 + gy; } else if (q < f2) { f2 = q; bx = qx; by = qy; }
+      }
+      const edge = (f2 - f1) * cell * .5, len = max(.001, hypot(ax - bx, ay - by)), sx = (ax - bx) / len, sy = (ay - by) / len;
+      const seam = open * (.55 + .9 * hash(id, 3, 4)), rim = exp(-(edge - seam) / 2.6), warm = rim * 34, lit = rim * (sy > 0 ? -10 : 30) * Math.abs(sy) - rim * sx * 8;
+      const tone = 20 + 15 * hash(id, 1, 9) + 5 * (hash(x, y, 5) - .5) + 5 * (hash(x >> 1, y >> 1, 6) - .5);
+      d[k] = tone + lit + warm; d[k + 1] = tone * .90 + lit * .85 + warm * .30; d[k + 2] = tone * .82 + lit * .7; d[k + 3] = 255 * step(seam * .35, seam * 1.25 + .8, edge);
+    }
+    return d;
+  }
+  // 星舰座舱：转着的表盘和一条走着的刻度
+  function dial(g, w, h, t, cx, cy, tape) {
+    g.clearRect(0, 0, w, h); g.lineCap = "butt";
+    for (let i = 0; i < 4; i++) { const r = 34 + i * 24, a = (i % 2 ? -t * .12 : t * .16) + i * .7; g.beginPath(); g.setLineDash(i === 1 ? [1.5, 4] : []); g.lineWidth = i === 1 ? 5 : 1; g.strokeStyle = `rgba(120,220,255,${.26 - i * .045})`; g.arc(cx, cy, r, a, a + 4.4 - i * .5); g.stroke(); }
+    g.setLineDash([]); if (!tape) return;
+    const run = t * 14, gap = 9, first = floor(run / gap); g.lineWidth = 1;
+    for (let i = 0; i * gap < w + gap; i++) { const n = first + i, x = n * gap - run, big = n % 10 === 0, mid = n % 5 === 0, a = (big ? .85 : mid ? .5 : .28) * (.35 + .65 * exp(-pow((x / w - .5) * 3.2, 2))); g.strokeStyle = `rgba(${big ? "127,230,255" : "53,214,255"},${a})`; g.beginPath(); g.moveTo(x, tape); g.lineTo(x, tape + (big ? 9 : mid ? 6 : 3.5)); g.stroke(); }
+    g.strokeStyle = "rgba(53,214,255,.45)"; g.beginPath(); g.moveTo(0, tape); g.lineTo(w, tape); g.stroke();
+    g.fillStyle = "#ffb648"; g.beginPath(); g.moveTo(w / 2 - 5, tape - 6); g.lineTo(w / 2 + 5, tape - 6); g.lineTo(w / 2, tape + 1); g.fill();
+  }
+  return { soft, slabs, dial, step };
+})();
+// 选外观：记在这台电脑的浏览器里；没选过就是原来的样子
+(() => {
+  const LOOKS = [["classic", "原来的样子"], ["cockpit", "星舰座舱"], ["aurora", "极光流体"], ["molten", "熔岩黑金"]], root = document.documentElement, el = id => document.getElementById(id);
+  const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  const known = id => LOOKS.some(l => l[0] === id) ? id : 'classic';
+  let now = known(get('mishu-look')), still = get('mishu-look-motion') === 'off', places = [], timer = 0, last = 0, clock = 14, gap = 80, words = 0;
+  const mark = () => { if (now === 'classic') root.removeAttribute('data-look'); else root.setAttribute('data-look', now); if (still && now !== 'classic') root.setAttribute('data-look-still', ''); else root.removeAttribute('data-look-still'); };
+  mark();                                                   // 画网页之前就定好，打开时不会先闪一下白的
+
+  // 每处两张画布：下面是很小的软光（放大铺满），上面是清楚的线条或石板。没选外观时不画，不占电脑
+  function make(cls, kind) {
+    const box = document.createElement('div'); box.className = cls; box.setAttribute('aria-hidden', 'true');
+    const a = document.createElement('canvas'), b = document.createElement('canvas'), pen = c => { try { return c.getContext('2d'); } catch { return null; } };
+    box.append(a, b); document.body.prepend(box); return { box, a, b, ga: pen(a), gb: pen(b), kind, key: '' };
+  }
+  const put = (c, g, w, h, data) => { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } g.putImageData(new ImageData(data, w, h), 0, 0); };
+  function measure() {                                      // 标题和说明写到哪里，光就从哪里再亮起来
+    const r = document.createRange(); words = 0;
+    for (const e of [document.querySelector('h1'), document.querySelector('.sub')]) { r.selectNodeContents(e); words = Math.max(words, r.getBoundingClientRect().right); }
+    places[0].box.style.setProperty('--words', Math.round(words) + 'px');
+  }
+  function draw(p) {
+    if (!p.ga || !p.gb) return; const w = p.box.clientWidth, h = p.box.clientHeight; if (!w || !h) return;
+    const top = p.kind === 'banner', n = top ? (now === 'molten' ? 9 : 5) : 18, sw = Math.max(8, Math.ceil(w / n)), sh = Math.max(8, Math.ceil(h / n)), end = (words + 20) / w, wide = Math.ceil(w / 640) * 640, key = `${now} ${wide} ${h}`;
+    put(p.a, p.ga, sw, sh, LookPaint.soft(now, p.kind, sw, sh, clock, w / 1000, h / 1000, top ? u => 1 - LookPaint.step(end, end + 140 / w, u) : null));
+    if (now === 'cockpit' && top) {
+      const k = Math.min(2, devicePixelRatio || 1); p.b.style.cssText = '';
+      if (p.b.width !== Math.round(w * k)) p.b.width = Math.round(w * k); if (p.b.height !== Math.round(h * k)) p.b.height = Math.round(h * k);
+      const x = words + 30, room = w - x; p.gb.setTransform(k, 0, 0, k, 0, 0); p.gb.clearRect(0, 0, w, h);
+      if (room > 150) { p.gb.setTransform(k, 0, 0, k, x * k, 0); LookPaint.dial(p.gb, room, h, clock, room * .62, h * .40, h * .56); }   // 表盘和刻度只放在字右边的空地
+    } else if (key !== p.key) {
+      p.b.style.cssText = '';
+      if (now === 'molten' && top) { put(p.b, p.gb, wide, h, LookPaint.slabs(wide, h, 42, 1.9)); p.b.style.width = wide + 'px'; }
+      else if (now === 'molten') { put(p.b, p.gb, 336, 336, LookPaint.slabs(336, 336, 42, 1.25, true)); p.b.style.backgroundImage = `url(${p.b.toDataURL()})`; p.gb.clearRect(0, 0, 336, 336); }
+      else p.gb.clearRect(0, 0, p.b.width, p.b.height);
+    }
+    p.key = now === 'cockpit' && top ? '' : key;
+  }
+  function frame() { const at = performance.now(); for (const p of places) draw(p); gap = Math.min(400, Math.max(80, (performance.now() - at) * 8)); }   // 一秒 12 格左右；电脑慢就少画几格，不抢力气
+  function tick() {
+    timer = 0; if (now === 'classic' || still || document.hidden) { last = 0; return; }
+    const t = performance.now(); if (last) clock += Math.min(.4, (t - last) / 1000); last = t; frame(); timer = setTimeout(tick, gap);
+  }
+  function redraw() { clearTimeout(timer); timer = 0; last = 0; if (now === 'classic' || !places.length) return; if (still) clock = 14; measure(); frame(); if (!still && !document.hidden) timer = setTimeout(tick, gap); }
+  window.lookAt = t => { clearTimeout(timer); timer = 0; clock = t; measure(); frame(); };   // 给测试用：停在第几秒
+  document.addEventListener('visibilitychange', redraw);
+
+  document.addEventListener('DOMContentLoaded', () => {
+    places = [make('look-scene', 'banner'), make('look-sky', 'sky')]; redraw();
+    let wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(redraw, 60); });
+    const show = () => { for (const i of el('lookList').querySelectorAll('input')) i.checked = i.value === now; el('lookMotion').checked = !still; el('lookMove').style.visibility = now === 'classic' ? 'hidden' : ''; };
+    el('lookList').innerHTML = LOOKS.map(([id, name]) => `<label class="look"><input type="radio" name="look" value="${id}"><span class="look-pick" data-pick="${id}"><b>19</b></span><span>${name}</span></label>`).join('');
+    const change = () => { mark(); redraw(); show(); };
+    el('lookList').addEventListener('change', e => { now = known(e.target.value); set('mishu-look', now); change(); });
+    el('lookMotion').onchange = e => { still = !e.target.checked; set('mishu-look-motion', still ? 'off' : 'on'); change(); };
+    el('lookBtn').onclick = () => { show(); el('lookDlg').showModal(); };
+    el('lookClose').onclick = () => el('lookDlg').close();
+    addEventListener('storage', e => { if (!e.key || /^mishu-look/.test(e.key)) { now = known(get('mishu-look')); still = get('mishu-look-motion') === 'off'; change(); } });   // 开着两个网页时一起换
+    show();
+  });
+})();
+</script>
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-2</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-3</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
-  <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
+  <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--ibg);border:1px solid var(--iline);color:var(--itext)">
     浏览器重启后，要你点一下才能继续<span id="permWhat"></span>。
     <button id="permBtn" class="primary" style="margin-left:8px">点这里恢复</button>
     <div style="font-size:13px;margin-top:4px">弹出提示时选「<b>每次访问时都允许</b>」，以后重启电脑也不用再点了。</div>
   </div>
-  <div id="sleepWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#fff7ed;border:1px solid #fdba74;color:#9a3412">
+  <div id="sleepWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--wbg);border:1px solid var(--wline);color:var(--wtext)">
     浏览器为了省内存，刚才把这个网页停掉过，停掉时收不到文件。在浏览器设置的「性能」里，把这个网址加进不休眠的网站名单，以后就不会停了。
     <button id="sleepOk" style="margin-left:8px">知道了</button>
   </div>
-  <div id="sameWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#fff7ed;border:1px solid #fdba74;color:#9a3412"></div>
-  <div id="dayWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#fff7ed;border:1px solid #fdba74;color:#9a3412"></div>
+  <div id="sameWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--wbg);border:1px solid var(--wline);color:var(--wtext)"></div>
+  <div id="dayWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--wbg);border:1px solid var(--wline);color:var(--wtext)"></div>
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
   <div class="bar">
     <div class="grp">
       <label>日期 <input type="text" id="date" style="width:64px" placeholder="12.6" autocomplete="off"></label>
-      <button id="toToday" style="display:none;background:#fff7ed;border-color:#fdba74;color:#c2410c">在看以前的记录 · 回到今天</button>
+      <button id="toToday" style="display:none;background:var(--wbg);border-color:var(--wline);color:var(--warn)">在看以前的记录 · 回到今天</button>
       <label>上班 <input type="time" id="tIn"></label>
       <label>下班 <input type="time" id="tOut"></label>
     </div>
@@ -151,7 +435,7 @@
       <button id="ftBtn">📁 传文件</button>
       <button id="histBtn">📅 历史</button>
       <button id="autoBtn">📂 自动读取</button>
-      <span class="more"><button id="moreBtn" aria-haspopup="true" aria-expanded="false">更多 ▾</button><span id="moreMenu" hidden><button id="syncBtn">☁ 同步设置</button><button id="toolsBtn">🧩 另外两个工具</button></span></span>
+      <span class="more"><button id="moreBtn" aria-haspopup="true" aria-expanded="false">更多 ▾</button><span id="moreMenu" hidden><button id="lookBtn">🎨 外观</button><button id="syncBtn">☁ 同步设置</button><button id="toolsBtn">🧩 另外两个工具</button></span></span>
     </div>
     <span class="grand">合计 <b id="grand">0.00</b> 米</span>
   </div>
@@ -162,7 +446,7 @@
       <div class="mtools"><button id="addMachine">+ 添加机器</button><button id="clearAll">全部清空</button></div>
     </div>
     <div class="card" style="position:sticky;top:12px">
-      <div class="card-h"><b>日报</b><span style="font-size:12px;color:var(--muted)">（可以直接改）</span><span id="editedTip" style="display:none;font-size:12px;color:#c2410c;margin-left:auto">已手动改过，不再自动更新 · <a href="#" id="unEdit">恢复自动</a></span></div>
+      <div class="card-h"><b>日报</b><span style="font-size:12px;color:var(--muted)">（可以直接改）</span><span id="editedTip" style="display:none;font-size:12px;color:var(--warn);margin-left:auto">已手动改过，不再自动更新 · <a href="#" id="unEdit">恢复自动</a></span></div>
       <textarea id="report" spellcheck="false"></textarea>
       <div class="rbtns">
         <button class="primary" id="copyReport">复制日报</button>
@@ -194,6 +478,13 @@
     <span style="display:flex;gap:8px"><button id="autoClose">取消</button><button id="autoSave" class="primary">开始自动读取</button></span>
   </div>
 </dialog>
+<dialog id="lookDlg">
+  <b style="font-size:17px">外观</b>
+  <div class="looks" id="lookList" role="radiogroup" aria-label="外观"></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;min-height:32px">
+    <label id="lookMove" style="font-size:14px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="lookMotion"> 动态（光会自己慢慢流动）</label><button id="lookClose" style="margin-left:auto">关闭</button>
+  </div>
+</dialog>
 <dialog id="toolsDlg">
   <b style="font-size:17px">另外两个工具</b>
   <p id="toolsNote" style="color:var(--muted);font-size:13px;margin:6px 0 4px;line-height:1.6">在要用的那台电脑上点「安装」。网页看不到电脑上装过没有；装过的再装一次也没关系，只会更新，不会多出一份。</p>
@@ -217,7 +508,7 @@
   <div style="margin:12px 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center"><b>发给</b><button id="ftRefresh" style="padding:3px 10px;font-size:13px">刷新</button></div>
   <div id="ftPeers"></div>
   <div style="margin:12px 0 6px;font-size:14px"><b>要发的文件</b></div>
-  <div id="ftDrop" style="border:2px dashed #c4cad3;border-radius:10px;padding:14px;text-align:center;font-size:14px;color:var(--muted)">
+  <div id="ftDrop" style="border:2px dashed var(--dash);border-radius:10px;padding:14px;text-align:center;font-size:14px;color:var(--muted)">
     把<b style="color:var(--text)">文件、文件夹或压缩包</b>拖到这里<br>
     <span style="display:inline-flex;gap:8px;margin-top:8px"><button id="ftAddDir">+ 选文件夹</button><button id="ftAddFiles">+ 选文件 / 压缩包</button><button id="ftClear">清空</button></span>
   </div>
@@ -827,7 +1118,7 @@ function render() {
       ? `<tr class="off"><td></td><td class="fname" title="${esc(f.name)}">${esc(f.name)}</td><td colspan="5" class="err">读取失败：${esc(f.error)}</td><td><button class="link" data-del="${i}">✕</button></td></tr>`
       : `<tr class="${f.on ? '' : 'off'}" draggable="true" data-row="${i}">
           <td><input type="checkbox" data-on="${i}" ${f.on ? 'checked' : ''}></td>
-          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:#9aa3ae;margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:#2563eb">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:#2563eb;white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.wasRange && !f.dupOf ? `<div style="font-size:12px;color:#2563eb;white-space:normal">文件名写的是 ${esc(f.wasRange)}，文件里只有 ${esc(f.range)}，已按文件里的写</div>` : ''}${f.dirEarly && f.kind === 'early' ? '<div style="font-size:12px;color:#2563eb;white-space:normal">在「提前打印」文件夹里，算提前打印</div>' : ''}${f.picAuto && f.kind === 'early' ? '<div style="font-size:12px;color:#2563eb;white-space:normal">图片在「提前打印」文件夹里，算提前打印</div>' : ''}${f.picEarly && f.kind === 'normal' && !kindByHand(f) ? `<div style="font-size:12px;color:#2563eb;white-space:normal">图片都在「提前打印」文件夹里 · <a href="#" data-early="${i}">改成提前打印</a></div>` : ''}${f.mismatch && !f.dupOf ? `<div style="font-size:12px;color:#c2410c;white-space:normal">⚠ 文件名写的是「${esc(f.nameGroup)} ${esc(f.nameRange)}」，文件里实际是「${esc(f.group)} ${esc(f.range)}」，已按文件里的算 · <a href="#" data-usename="${i}">用文件名的</a></div>` : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
+          <td class="fname" title="${esc(f.name)}（按住拖到别的机器）" style="cursor:grab"><span style="color:var(--grip);margin-right:4px">⠿</span>${f.handAdded ? '<span style="color:var(--accent)">✎ 手动添加</span>' : esc(f.name)}${f.auto ? '<div style="font-size:12px;color:var(--accent);white-space:normal">文件名没写清楚，按文件内容识别，请核对</div>' : ''}${f.wasRange && !f.dupOf ? `<div style="font-size:12px;color:var(--accent);white-space:normal">文件名写的是 ${esc(f.wasRange)}，文件里只有 ${esc(f.range)}，已按文件里的写</div>` : ''}${f.dirEarly && f.kind === 'early' ? '<div style="font-size:12px;color:var(--accent);white-space:normal">在「提前打印」文件夹里，算提前打印</div>' : ''}${f.picAuto && f.kind === 'early' ? '<div style="font-size:12px;color:var(--accent);white-space:normal">图片在「提前打印」文件夹里，算提前打印</div>' : ''}${f.picEarly && f.kind === 'normal' && !kindByHand(f) ? `<div style="font-size:12px;color:var(--accent);white-space:normal">图片都在「提前打印」文件夹里 · <a href="#" data-early="${i}">改成提前打印</a></div>` : ''}${f.mismatch && !f.dupOf ? `<div style="font-size:12px;color:var(--warn);white-space:normal">⚠ 文件名写的是「${esc(f.nameGroup)} ${esc(f.nameRange)}」，文件里实际是「${esc(f.group)} ${esc(f.range)}」，已按文件里的算 · <a href="#" data-usename="${i}">用文件名的</a></div>` : ''}${f.dupOf ? `<div class="dup">重打，不计（已在「${esc(f.dupOf)}」里算过）</div>` : ''}${f.partial ? `<div class="err" style="white-space:normal">${esc(f.partial)}</div>` : ''}</td>
           ${f.parts && !f.noSplit ? `<td colspan="2" class="split">${(() => { const ms = splitMeters(f.meters, f.parts.map(p => p.share).concat(f.untagged ? [f.untaggedShare || 0] : [])); return f.parts.map((p, k) =>
               `<div><b>${esc(p.g)}</b> ${esc(p.r)} <span>${p.count} 张图 · ≈ ${fmt(ms[k])} 米</span></div>`).join('')
               + (f.untagged ? `<div class="err">⚠ 有 ${f.untagged} 张图认不出是哪组（≈ ${fmt(ms[ms.length - 1])} 米），日报里单独列成「未认出组别」，请核对</div>` : ''); })()}
@@ -878,7 +1169,7 @@ function render() {
       };
       tr.ondragend = () => { tr.style.opacity = ''; DRAG = null; document.querySelectorAll('#machines .card').forEach(c => c.style.outline = ''); };
     });
-    card.addEventListener('dragover', e => { if (!DRAG) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; card.style.outline = DRAG.from === m ? '' : '3px dashed #2563eb'; });
+    card.addEventListener('dragover', e => { if (!DRAG) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; card.style.outline = DRAG.from === m ? '' : '3px dashed var(--accent)'; });
     card.addEventListener('dragleave', e => { if (DRAG && !card.contains(e.relatedTarget)) card.style.outline = ''; });
     card.addEventListener('drop', e => {
       if (!DRAG) return; e.preventDefault(); card.style.outline = '';
@@ -994,7 +1285,7 @@ $('saveTxt').onclick = () => download(`${$('date').value || '日报'} 打印米�
 // 每台机器每天一个文件：data/2026-12-06/0号机.json，谁改了哪台就只写哪台的文件
 const SY = { gid: '', key: null, cfg: null, day: '', shas: {}, poll: null, loading: null };
 try { SY.cfg = JSON.parse(localStorage.getItem('mishu-sync') || 'null'); } catch {}
-function syState(t, bad) { const e = $('syncState'); e.textContent = t; e.style.color = bad ? '#c2410c' : 'var(--muted)'; }
+function syState(t, bad) { const e = $('syncState'); e.textContent = t; e.style.color = bad ? 'var(--warn)' : 'var(--muted)'; }
 const dayKey = () => dayKeyOf($('date').value.trim());
 function dayKeyOf(md) {
   const m = md.match(/^(\d{1,2})[.\-\/月](\d{1,2})/);
@@ -1265,7 +1556,7 @@ function checkExp() {
   const w = $('expWarn'); if ((!SY.exp && !SY.keyBad) || !SY.cfg) { w.style.display = 'none'; return; }
   const how = '请到 GitHub 重新生成一个密钥，在「更多」→「☁ 同步设置」→「访问密钥」里换上并填新的到期日，再把新的邀请链接发给同事。';
   if (SY.keyBad) {
-    w.style.display = ''; w.style.background = '#fef2f2'; w.style.border = '1px solid #fca5a5'; w.style.color = '#991b1b';
+    w.style.display = ''; w.style.background = 'var(--ebg)'; w.style.border = '1px solid var(--eline)'; w.style.color = 'var(--etext)';
     w.innerHTML = `⚠ 同步密钥<b>不能用了</b>${SY.exp ? `（到期日 ${esc(SY.exp)}）` : ''}，多半是过期了。现在同步、传文件、历史都停了；这台电脑上的改动先存着，换好密钥会自动补传。` + how;
     return;
   }
@@ -1273,7 +1564,7 @@ function checkExp() {
   if (days > 7) { w.style.display = 'none'; return; }
   w.style.display = '';
   const ok = days >= 0;
-  w.style.background = ok ? '#fff7ed' : '#fef2f2'; w.style.border = '1px solid ' + (ok ? '#fdba74' : '#fca5a5'); w.style.color = ok ? '#9a3412' : '#991b1b';
+  w.style.background = ok ? 'var(--wbg)' : 'var(--ebg)'; w.style.border = '1px solid ' + (ok ? 'var(--wline)' : 'var(--eline)'); w.style.color = ok ? 'var(--wtext)' : 'var(--etext)';
   w.innerHTML = (days > 0 ? `⚠ 同步密钥还有 <b>${days} 天</b>到期（${SY.exp}）。` : days === 0 ? `⚠ 同步密钥<b>今天</b>到期（${SY.exp}）。` : `⚠ 同步密钥已经过期（${SY.exp}），同步、传文件、历史都用不了了。`)
     + how;
 }
@@ -1332,10 +1623,10 @@ $('syncCancel').onclick = () => $('syncDlg').close();
 $('syncOff').onclick = () => { SY.cfg = null; try { localStorage.removeItem('mishu-sync'); } catch {} $('syncDlg').close(); startSync(); };
 $('syncSave').onclick = async () => {
   const cfg = { repo: $('syncRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/+$/, ''), token: $('syncToken').value.trim(), pass: $('syncPass').value.trim() };
-  if (!cfg.pass) { $('syncMsg').style.color = '#c2410c'; $('syncMsg').textContent = '请填组密码'; return; }
+  if (!cfg.pass) { $('syncMsg').style.color = 'var(--warn)'; $('syncMsg').textContent = '请填组密码'; return; }
   const changedGroup = !SY.cfg || SY.cfg.pass !== cfg.pass;
   const msg = $('syncMsg'); msg.style.color = ''; msg.textContent = '正在测试…';
-  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo) || !cfg.token) { msg.style.color = '#c2410c'; msg.textContent = '仓库和密钥都要填'; return; }
+  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo) || !cfg.token) { msg.style.color = 'var(--warn)'; msg.textContent = '仓库和密钥都要填'; return; }
   try {
     const r = await fetch(`https://api.github.com/repos/${cfg.repo}`, { cache: 'no-store', headers: { Authorization: `Bearer ${cfg.token}` } });
     if (!r.ok) throw new Error(r.status === 401 ? '密钥不对或已过期' : r.status === 404 ? '找不到这个仓库，或密钥没有这个仓库的权限' : 'GitHub 返回 ' + r.status);
@@ -1349,7 +1640,7 @@ $('syncSave').onclick = async () => {
     if (changedGroup) keepUnsent();
     await startSync();   // 开同步前已经拖进来的，也会传上去
     await SY.loading;
-  } catch (e) { msg.style.color = '#c2410c'; msg.textContent = '连接失败：' + e.message; }
+  } catch (e) { msg.style.color = 'var(--warn)'; msg.textContent = '连接失败：' + e.message; }
 };
 
 // ---------- 不会变慢的定时 ----------
@@ -1681,8 +1972,8 @@ async function onOffer(m) {
   const showMsg = () => {
     if (!window.showDirectoryPicker) { $('ftInMsg').textContent = '这个浏览器不能选文件夹，文件会逐个下载到「下载」文件夹（建议用 Edge 或 Chrome）。'; return; }
     $('ftInMsg').innerHTML = FT.dir
-      ? (FT.dirAsk ? '<b style="color:#c2410c">浏览器收回了这个文件夹的权限（重启过，或放在后台太久），要点一次「接受」。</b><br>弹出提示时选「<b>每次访问时都允许</b>」，以后就不用再点了。<br>' : '') + `保存到：<b>「${esc(FT.dir.name)}」</b>　<a href="#" id="ftChange">换一个文件夹</a>`
-      : (FT.dirLost ? '<b style="color:#c2410c">之前保存的文件夹找不到了（被删除或改名了），请重新选一个。</b><br>' : '') + '点「接受」后选一个保存的文件夹。<br><b>不能直接选 C 盘、桌面或「下载」本身</b>（浏览器不让），先在里面<b>新建一个文件夹</b>（比如「收到的文件」）再选它。以后会记住，不用每次选。';
+      ? (FT.dirAsk ? '<b style="color:var(--warn)">浏览器收回了这个文件夹的权限（重启过，或放在后台太久），要点一次「接受」。</b><br>弹出提示时选「<b>每次访问时都允许</b>」，以后就不用再点了。<br>' : '') + `保存到：<b>「${esc(FT.dir.name)}」</b>　<a href="#" id="ftChange">换一个文件夹</a>`
+      : (FT.dirLost ? '<b style="color:var(--warn)">之前保存的文件夹找不到了（被删除或改名了），请重新选一个。</b><br>' : '') + '点「接受」后选一个保存的文件夹。<br><b>不能直接选 C 盘、桌面或「下载」本身</b>（浏览器不让），先在里面<b>新建一个文件夹</b>（比如「收到的文件」）再选它。以后会记住，不用每次选。';
     const c = $('ftChange'); if (c) c.onclick = async e => { e.preventDefault(); const d = await pickDir(); if (d) { FT.dir = d; showMsg(); } };
   };
   showMsg(); dlg.showModal();
@@ -1838,7 +2129,7 @@ const addPicked = list => { for (const f of list) { const path = f.webkitRelativ
 $('ftAddDir').onclick = () => $('ftDirIn').click();
 // 直接把文件 / 文件夹 / 压缩包拖进「传文件」窗口
 { const dlg = $('ftDlg'), dz = $('ftDrop');
-  dlg.addEventListener('dragover', e => { if (DRAG) return; e.preventDefault(); dz.style.borderColor = '#2563eb'; dz.style.background = '#eef4ff'; });
+  dlg.addEventListener('dragover', e => { if (DRAG) return; e.preventDefault(); dz.style.borderColor = 'var(--accent)'; dz.style.background = 'var(--hov)'; });
   dlg.addEventListener('dragleave', e => { if (!dlg.contains(e.relatedTarget)) { dz.style.borderColor = ''; dz.style.background = ''; } });
   dlg.addEventListener('drop', async e => { if (DRAG) return; e.preventDefault(); dz.style.borderColor = ''; dz.style.background = ''; addPicked(await droppedFiles(e)); });
 }
@@ -1885,7 +2176,7 @@ async function histLoad() {
     const md = day => +day.slice(5, 7) + '.' + +day.slice(8, 10);
     $('histBody').innerHTML = `<table style="width:100%"><thead><tr><th>日期</th>${names.map(n => `<th class="num">${esc(n)}</th>`).join('')}<th class="num">合计</th></tr></thead><tbody>
       ${days.map(d => `<tr data-day="${d.day}" style="cursor:pointer"><td><a href="#">${md(d.day)}</a></td>${names.map(n => `<td class="num">${d.tot[n] ? fmt(d.tot[n]) : ''}</td>`).join('')}<td class="num"><b>${fmt(sum(d.tot))}</b></td></tr>`).join('')}
-      <tr style="border-top:2px solid #d0d5dc"><td><b>本月 ${days.length} 天</b></td>${names.map(n => `<td class="num"><b>${fmt(colSum(n))}</b></td>`).join('')}<td class="num"><b style="color:#2563eb">${fmt(all)}</b></td></tr></tbody></table>`;
+      <tr style="border-top:2px solid var(--rule)"><td><b>本月 ${days.length} 天</b></td>${names.map(n => `<td class="num"><b>${fmt(colSum(n))}</b></td>`).join('')}<td class="num"><b style="color:var(--accent)">${fmt(all)}</b></td></tr></tbody></table>`;
     $('histBody').querySelectorAll('tr[data-day]').forEach(tr => tr.onclick = e => { e.preventDefault();
       $('date').value = md(tr.dataset.day); $('histDlg').close(); reportEdited = false; updateReport(); syncDay(); });
   } catch (e) { $('histBody').innerHTML = `<div class="err">读取失败：${esc(e.message)}</div>`; }
@@ -1956,7 +2247,7 @@ async function followEarly(list, md, m) {
   }
   return changed;
 }
-function autoState(t, warn) { const b = $('autoBtn'); b.textContent = t; b.style.color = warn ? '#c2410c' : ''; b.style.borderColor = warn ? '#fdba74' : ''; }
+function autoState(t, warn) { const b = $('autoBtn'); b.textContent = t; b.style.color = warn ? 'var(--warn)' : ''; b.style.borderColor = warn ? 'var(--wline)' : ''; }
 async function autoScan() {
   if (!AU.on || !AU.dir) return;
   if (AU.busy) { AU.again = true; return; }   // 正在读，读完马上再来一次（比如刚改了设置）
