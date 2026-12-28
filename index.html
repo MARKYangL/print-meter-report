@@ -408,7 +408,7 @@ const LookPaint = (() => {
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-3</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-4</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--ibg);border:1px solid var(--iline);color:var(--itext)">
@@ -844,7 +844,7 @@ async function addFiles(machine, files) {
   const cur = $('date').value.trim();
   if (cur && cur !== todayMD() && machines.some(m => m.files.length)
       && confirm(`现在显示的是 ${cur} 的记录。\n\n点「确定」：加到今天（${todayMD()}）\n点「取消」：加到 ${cur}`)) {
-    $('date').value = todayMD(); reportEdited = false; await syncDay();
+    $('date').value = todayMD(); reportEdited = false; await notForever(syncDay());
   }
   // 没拖文件夹时，用文件保存日期里最多的那天当日期（只在第一次加文件时）
   const hasFolderDate = files.some(f => (f.webkitRelativePath || f.fullPath || '').split('/').some(x => /^\d{1,2}\.\d{1,2}$/.test(x.trim())));
@@ -854,17 +854,18 @@ async function addFiles(machine, files) {
   }
   { const dm0 = files.map(f => f.webkitRelativePath || f.fullPath || '').join('/').split('/').map(x => pureMD(x)).find(Boolean);
     if (dm0 && !isFuture(dm0, todayMD()) && !machines.some(m => m.files.length)) $('date').value = dm0; }   // 第二天的文件夹不改日期
-  await syncDay();
+  await notForever(syncDay());
   const read = [];
   for (const f of files) {
     const rel = f.webkitRelativePath || f.fullPath || '';
     const dm = rel.split('/').map(x => pureMD(x)).find(Boolean);
     if (dm && !isFuture(dm, todayMD()) && !machines.some(m => m.files.length)) $('date').value = dm;   // 第一次拖文件夹时用文件夹名当日期
     if (!/\.tpf$/i.test(f.name)) continue;
+    const have = () => f.fromAuto && (autoOwner(f) || autoGone(f));   // 自动读取的：读文件的这一下同步到了，就用同步来的
     const spot = { name: f.name, mtime: f.lastModified || 0, path: rel.replace(/^\/+/, ''), dev: FT.id };
     let rec, i = -1, old;
     try {
-      const r = parseTpf(await f.arrayBuffer(), f.name);
+      const r = parseTpf(await f.arrayBuffer(), f.name); if (have()) continue;
       i = machine.files.findIndex(x => sameFile(x, { ...spot, batches: r.batches })); old = machine.files[i];
       rec = { ...r, kind: kindOf(r.tags), on: true, mtime: f.lastModified || 0 };
       // 文件名或所在文件夹是之后的日期（比如今天打 12.21 的）：算提前打印
@@ -880,6 +881,7 @@ async function addFiles(machine, files) {
     if (old) machine.files.splice(i, 1);
     Object.assign(rec, spot); machine.files.push(rec); read.push(rec);
   }
+  if (!read.length && files.length && files.every(f => f.fromAuto)) return;
   machine.files.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
   reportEdited = false;
   dedupe();
@@ -1345,6 +1347,7 @@ const fpath = (day, name) => `contents/data/${SY.gid}/${day}/${encodeURIComponen
 // files 就是那台机器当时的那份列表，换了日期以后也还是原来那天的，不会传到别的日期去。
 SY.out = new Map(); SY.base = new Map(); SY.by = new Map();
 const FRESH = new WeakMap();   // 刚从排版文件读出来、还没人动过的记录
+const isFresh = f => FRESH.has(f) && FRESH.get(f) === sigOf(f);
 const UNSENT = 'mishu-unsent';
 const fileId = f => f.handAdded ? f.name : f.name + '|' + (f.mtime || 0);
 // 一条记录的样子缩成一个短记号，用来看它有没有被改过（自动勾掉的重打不算改）
@@ -1356,15 +1359,32 @@ function sigOf(f) {
 const good = l => l.filter(f => !f.error);
 const baseOf = files => new Map(good(files).map(f => [fileId(f), sigOf(f)]));
 const sameList = (a, b) => { const x = baseOf(a), y = baseOf(b); return x.size === y.size && [...x].every(([id, sig]) => y.get(id) === sig); };
+// 云端有过的记录（按天，记在这台电脑里）：fileId → 在哪台机器。现在云端没有了，就是有人删掉的，自动读取不再从文件夹里读回来
+const HAD = 'mishu-had';
+const hadAll = () => { try { return JSON.parse(localStorage.getItem(HAD) || '{}'); } catch { return {}; } };
+const hadOf = day => hadAll()[SY.gid + '/' + day] || {};
+function hadSave(day, had) {
+  try { const all = hadAll(); all[SY.gid + '/' + day] = had;
+    for (const k of Object.keys(all)) if (Date.now() - Date.parse(k.split('/')[1]) > 4 * 864e5) delete all[k];
+    localStorage.setItem(HAD, JSON.stringify(all)); } catch {}
+}
+// 云端和手上一样了：记下这时的样子
+function setBase(key, base) {
+  SY.base.set(key, base);
+  const i = key.indexOf('/'), day = key.slice(0, i), name = key.slice(i + 1), had = hadOf(day), n = Object.keys(had).length;
+  let moved = false; for (const id of base.keys()) if (had[id] !== name) { had[id] = name; moved = true; }
+  if (moved || Object.keys(had).length !== n) hadSave(day, had);
+}
 // 云端的记录被别的电脑改过：两边合起来，谁的都不丢。base 是上次两边一样时的样子
-function mergeFiles(base, mine, theirs) {
+function mergeFiles(base, mine, theirs, had = {}) {
   const L = new Map(good(mine).map(f => [fileId(f), f])), R = new Map(theirs.map(f => [fileId(f), f])), out = [];
-  const mineChanged = f => base && base.has(fileId(f)) ? base.get(fileId(f)) !== sigOf(f) : !FRESH.has(f) || FRESH.get(f) !== sigOf(f);
+  // 刚从文件里读出来、没人动过的，不算改过：以云端的为准
+  const mineChanged = f => !isFresh(f) && !(base && base.has(fileId(f)) && base.get(fileId(f)) === sigOf(f));
   for (const f of mine) {
     const id = fileId(f);
     if (f.error) out.push(f);
     else if (R.has(id)) out.push(mineChanged(f) ? f : R.get(id));
-    else if (!(base && base.has(id)) || mineChanged(f)) out.push(f);   // 上次有、现在云端没有了，这里也没动过：别人删掉的
+    else if (!(base && base.has(id) || isFresh(f) && had[id]) || mineChanged(f)) out.push(f);   // 上次有、现在云端没有了，这里也没动过：别人删掉的
   }
   for (const [id, f] of R) if (!L.has(id) && !(base && base.has(id)) && !good(mine).some(x => sameFile(x, f) && (x.mtime || 0) >= (f.mtime || 0))) out.push(f);
   return out;
@@ -1372,7 +1392,7 @@ function mergeFiles(base, mine, theirs) {
 function keepUnsent() {
   try {
     const all = JSON.parse(localStorage.getItem(UNSENT) || '{}');
-    for (const [key, e] of SY.out) all[e.gid + '/' + key] = { gid: e.gid, day: e.day, name: e.name, t: e.t, files: good(e.files), base: SY.base.has(key) ? [...SY.base.get(key)] : null };
+    for (const [key, e] of SY.out) all[e.gid + '/' + key] = { gid: e.gid, day: e.day, name: e.name, t: e.t, files: good(e.files), fresh: good(e.files).filter(isFresh).map(fileId), base: SY.base.has(key) ? [...SY.base.get(key)] : null };
     localStorage.setItem(UNSENT, JSON.stringify(all));
   } catch {}
 }
@@ -1389,6 +1409,7 @@ function loadUnsent() {
     const key = e.day + '/' + e.name;
     if (e.gid !== SY.gid || SY.out.has(key)) continue;
     if (e.base && !SY.base.has(key)) SY.base.set(key, new Map(e.base));
+    { const fresh = new Set(e.fresh || []); e.files.forEach(f => { if (fresh.has(fileId(f))) FRESH.set(f, sigOf(f)); }); }   // 没传完就刷新的：还是「没人动过」，别拿去盖云端改过的
     SY.out.set(key, { gid: e.gid, day: e.day, name: e.name, t: e.t, files: e.files, gen: 1, fails: 0 });
     later(key, 500);
   }
@@ -1449,7 +1470,8 @@ async function pushDay(key) {
           body: JSON.stringify({ message: `${e.day} ${e.name}`, content: b64e(body), ...(SY.shas[key] ? { sha: SY.shas[key] } : {}) }) }), 0);
         if (!r || !r.content) throw new Error('找不到存数据的仓库');
         if (gid !== SY.gid) return;
-        SY.shas[key] = r.content.sha; SY.base.set(key, base); SY.by.set(key, by); e.fails = 0;
+        SY.shas[key] = r.content.sha; setBase(key, base); SY.by.set(key, by); e.fails = 0;
+        e.files.forEach(f => { if (base.has(fileId(f))) FRESH.delete(f); });   // 传上去了：以后改没改过看 base
         if (e.gen !== gen) { n = -1; continue; }   // 传的时候又改了：接着传
         clearTimeout(e.timer); SY.out.delete(key); dropUnsent(e, key); authOk(); syShow(syOk()); return;
       } catch (x) {
@@ -1466,8 +1488,8 @@ async function pushDay(key) {
 // 别的电脑写过的记录，合进手上还没传的
 function takeTheirs(key, e, v) {
   SY.by.set(key, v.by || {});
-  const all = mergeFiles(SY.base.get(key), e.files, v.files || []);
-  SY.base.set(key, baseOf(v.files || []));
+  const all = mergeFiles(SY.base.get(key), e.files, v.files || [], hadOf(e.day));
+  setBase(key, baseOf(v.files || []));
   if (all.length === e.files.length && all.every((f, i) => f === e.files[i])) { sameWarn(); return; }
   const m = e.day === SY.day && machines.find(x => x.files === e.files);
   if (m) { all.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true })); m.files = all; }
@@ -1524,7 +1546,7 @@ async function pull() {
       m.files = v.files || []; m.updatedAt = v.updatedAt; m.synced = true; changed = true; got.push([key, m]);
     }
     if (changed) { reportEdited = false; dedupe(); renderKeep(); }
-    for (const [key, m] of got) SY.base.set(key, baseOf(m.files));
+    for (const [key, m] of got) setBase(key, baseOf(m.files));
     SY.pullBad = ''; authOk(); syShow(syOk()); sameWarn();
   } catch (e) { SY.pullBad = ghErr(e); authBad(e); syShow(); }
 }
@@ -1579,7 +1601,14 @@ function checkExp() {
     + how;
 }
 setInterval(checkExp, 3600e3);
+// 第一次同步：读完、读不到都算有结果了。自动读取要等它，不然刚打开时对着空的列表读文件夹，会把云端改过的又读成文件里的样子
+SY.first = new Promise(done => { SY.firstDone = done; });
+const notForever = p => Promise.race([p, new Promise(r => setTimeout(r, 15e3))]);   // 网一直没回音的，最多等 15 秒
+const firstSync = () => notForever(SY.first.then(() => SY.loading));
 async function startSync() {
+  try { await openCloud(); } finally { SY.firstDone(); }
+}
+async function openCloud() {
   clearInterval(SY.poll);
   if (!SY.cfg || !SY.cfg.pass) { SY.cfg = SY.cfg && SY.cfg.pass ? SY.cfg : null; SY.key = null; ftStop(); syState('未开启同步'); return; }
   const g = await groupOf(SY.cfg.pass); SY.gid = g.gid; SY.key = g.key; SY.keyBad = false; SY.pullBad = '';
@@ -2257,6 +2286,14 @@ async function followEarly(list, md, m) {
   }
   return changed;
 }
+// 这个文件已经在哪台机器里（同步过来的、或被拖到别的机器）
+const autoOwner = f => machines.find(mm => mm.files.some(x => x.name === f.name && x.mtime === f.lastModified && !x.error));
+// 以前在云端、现在没有了：别的电脑删掉的。那台机器的记录现在读得到才算数（没网、云端整个清掉了的，照样读）
+function autoGone(f) {
+  if (!SY.key || !SY.day) return false;
+  const name = hadOf(SY.day)[f.name + '|' + f.lastModified];
+  return !!name && !!SY.shas[SY.day + '/' + name];
+}
 function autoState(t, warn) { const b = $('autoBtn'); b.textContent = t; b.style.color = warn ? 'var(--warn)' : ''; b.style.borderColor = warn ? 'var(--wline)' : ''; }
 async function autoScan() {
   if (!AU.on || !AU.dir) return;
@@ -2270,35 +2307,37 @@ async function autoScan() {
   AU.busy = true;
   if (AU.statsDay !== md) { AU.stats = null; AU.statsDay = md; }
   try {
-    if (SY.loading) await SY.loading;   // 等同步的数据先到，免得重复读
+    await firstSync();   // 等同步的数据先到，免得重复读
     const folders = await autoFolders(md);
     if (!folders.length) { autoState(`📂 自动读取：还没有 ${md} 文件夹`); AU.last = `在「${AU.dir.name}」里还没找到 ${md} 的文件夹`; return; }
     const list = []; for (const f of folders) await walkTpf(f.h, f.path, list);
-    const fresh = [], here = [], other = new Map(), skipped = [];
+    const fresh = [], here = [], other = new Map(), skipped = [], gone = [];
     const changed = await followEarly(list, md, m);
     for (const it of list) {
       const file = await it.h.getFile();
       const key = file.size + ':' + file.lastModified;
       if (AU.seen.get(it.path) === key) continue;
       if (Date.now() - file.lastModified < 5000) continue;   // 排版软件可能还在保存，下次再读
-      const owner = machines.find(mm => mm.files.some(x => x.name === file.name && x.mtime === file.lastModified && !x.error));
+      const owner = autoOwner(file);
       if (owner) { (owner === m ? here : (other.get(owner.name) || other.set(owner.name, []).get(owner.name))).push(file.name); AU.seen.set(it.path, key); continue; }   // 已经有了（同步过来的、或被拖到别的机器）
       if (autoSkip().has(`${md}|${file.name}|${file.lastModified}`)) { skipped.push(file.name); AU.seen.set(it.path, key); continue; }   // 你手动删掉的，不再读回来
+      if (autoGone(file)) { gone.push(file.name); AU.seen.set(it.path, key); continue; }
       AU.seen.set(it.path, key);
       file.fullPath = it.path; file.fromAuto = true; fresh.push(file);
     }
     if (fresh.length) await addFiles(m, fresh);
     if (changed.size) { reportEdited = false; dedupe(); render(); changed.forEach(x => markDirty(x)); }
     // 记下每个文件的情况，打开设置时给你看
-    AU.stats = AU.stats || { here: new Set(), other: new Map(), skipped: new Set() };
+    AU.stats = AU.stats || { here: new Set(), other: new Map(), skipped: new Set(), gone: new Set() };
     fresh.concat(here.map(n => ({ name: n }))).forEach(f => AU.stats.here.add(f.name));
     for (const [k, v] of other) { if (!AU.stats.other.has(k)) AU.stats.other.set(k, new Set()); v.forEach(n => AU.stats.other.get(k).add(n)); }
-    skipped.forEach(n => AU.stats.skipped.add(n));
+    skipped.forEach(n => AU.stats.skipped.add(n)); gone.forEach(n => AU.stats.gone.add(n));
     const st = AU.stats, lines = [`已找到「${AU.dir.name}」里的 ${folders.map(f => f.path).join('、')}，共 ${list.length} 个 .tpf（${new Date().toTimeString().slice(0, 5)} 检查过，之后每 30 秒自动检查）`];
     if (st.here.size) lines.push(`✓ ${st.here.size} 个在「${AU.machine}」里`);
     for (const [k, v] of st.other) lines.push(`· ${v.size} 个已经在「${k}」里，没有重复加到「${AU.machine}」：${[...v].slice(0, 5).join('、')}${v.size > 5 ? ' 等' : ''}。如果这台电脑其实是「${k}」，把上面的「这台电脑是」改过来`);
     { const ne = machines.reduce((a, x) => a + x.files.filter(f => f.dirEarly).length, 0); if (ne) lines.push(`· ${ne} 个在「提前打印」文件夹里，算提前打印`); }
     if (st.skipped.size) lines.push(`· ${st.skipped.size} 个是你今天手动删掉的，没有读回来：${[...st.skipped].slice(0, 5).join('、')}${st.skipped.size > 5 ? ' 等' : ''}。要读回来点「重新读取全部」`);
+    if (st.gone.size) lines.push(`· ${st.gone.size} 个是别的电脑删掉的，没有读回来：${[...st.gone].slice(0, 5).join('、')}${st.gone.size > 5 ? ' 等' : ''}。要读回来点「重新读取全部」`);
     AU.last = lines.join('\n');
     autoState(`📂 自动读取中 · ${list.length}`);
   } catch (e) { autoState('📂 自动读取出错', true); AU.last = '读取出错：' + fsErr(e); if (e && e.name === 'NotFoundError') { AU.dir = null; } }
@@ -2357,8 +2396,9 @@ $('autoSave').onclick = async () => {
   idb('readwrite', st => st.put(d, 'autodir')).catch(() => {});
   $('autoDlg').close(); autoStart();
 };
-// 把今天手动删掉的记录从「不再读回来」里去掉
-function autoUnskipToday() { const md = $('date').value.trim(); const st = [...autoSkip()].filter(k => !k.startsWith(md + '|')); try { localStorage.setItem('mishu-auto-skip', JSON.stringify(st)); } catch {} }
+// 把今天删掉的记录（自己删的、别的电脑删的）从「不再读回来」里去掉
+function autoUnskipToday() { const md = $('date').value.trim(); const st = [...autoSkip()].filter(k => !k.startsWith(md + '|')); try { localStorage.setItem('mishu-auto-skip', JSON.stringify(st)); } catch {}
+  if (SY.key && SY.day) { const on = new Set(machines.flatMap(m => good(m.files).map(fileId))); hadSave(SY.day, Object.fromEntries(Object.entries(hadOf(SY.day)).filter(([id]) => on.has(id)))); } }
 $('autoRe').onclick = () => { autoUnskipToday(); AU.seen.clear(); AU.stats = null; $('autoMsg').textContent = '正在重新读取…'; autoScan().then(() => { $('autoMsg').textContent = AU.last || ''; }); };
 $('autoOff').onclick = () => { AU.on = false; try { localStorage.setItem('mishu-auto', JSON.stringify({ machine: AU.machine, on: false })); } catch {} $('autoDlg').close(); autoStart(); };
 $('autoClose').onclick = () => { AU.pick = null; $('autoDlg').close(); };
