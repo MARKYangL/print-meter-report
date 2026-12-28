@@ -118,7 +118,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.27-2</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-1</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
   <div id="permWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a">
@@ -130,6 +130,8 @@
     浏览器为了省内存，刚才把这个网页停掉过，停掉时收不到文件。在浏览器设置的「性能」里，把这个网址加进不休眠的网站名单，以后就不会停了。
     <button id="sleepOk" style="margin-left:8px">知道了</button>
   </div>
+  <div id="sameWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#fff7ed;border:1px solid #fdba74;color:#9a3412"></div>
+  <div id="dayWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:#fff7ed;border:1px solid #fdba74;color:#9a3412"></div>
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
   <div class="bar">
     <div class="grp">
@@ -547,16 +549,17 @@ async function addFiles(machine, files) {
   { const dm0 = files.map(f => f.webkitRelativePath || f.fullPath || '').join('/').split('/').map(x => pureMD(x)).find(Boolean);
     if (dm0 && !isFuture(dm0, todayMD()) && !machines.some(m => m.files.length)) $('date').value = dm0; }   // 第二天的文件夹不改日期
   await syncDay();
+  const read = [];
   for (const f of files) {
     const rel = f.webkitRelativePath || f.fullPath || '';
     const dm = rel.split('/').map(x => pureMD(x)).find(Boolean);
     if (dm && !isFuture(dm, todayMD()) && !machines.some(m => m.files.length)) $('date').value = dm;   // 第一次拖文件夹时用文件夹名当日期
     if (!/\.tpf$/i.test(f.name)) continue;
-    const i = machine.files.findIndex(x => x.name === f.name), old = machine.files[i];
-    if (i >= 0) machine.files.splice(i, 1);
-    let rec;
+    const spot = { name: f.name, mtime: f.lastModified || 0, path: rel.replace(/^\/+/, ''), dev: FT.id };
+    let rec, i = -1, old;
     try {
       const r = parseTpf(await f.arrayBuffer(), f.name);
+      i = machine.files.findIndex(x => sameFile(x, { ...spot, batches: r.batches })); old = machine.files[i];
       rec = { ...r, kind: kindOf(r.tags), on: true, mtime: f.lastModified || 0 };
       // 文件名或所在文件夹是之后的日期（比如今天打 12.21 的）：算提前打印
       const ed = earlyDir(rel), fd = r.dateTag || (ed ? '' : dm) || '';
@@ -566,14 +569,27 @@ async function addFiles(machine, files) {
       if (ed) markEarly(rec, ed, 'dirEarly', f.fromAuto ? 'auto' : 'drag');
       else if (same && old.dirEarly && !rel.replace(/^\/+/, '').includes('/')) markEarly(rec, { dates: [old.dateTag || ''], dash: [] }, 'dirEarly', old.dirEarly);   // 单独拖进来的看不到文件夹，照上次认出来的
       if (rec.kind === 'normal' && rec.picEarly && earlyDate(rec.picEarly, $('date').value.trim())) markEarly(rec, rec.picEarly, 'picAuto');
-    } catch (e) { rec = { name: f.name, error: e.message || String(e), on: false }; }
-    machine.files.push(rec);
+    } catch (e) { rec = { name: f.name, error: e.message || String(e), on: false }; i = machine.files.findIndex(x => sameFile(x, spot)); old = machine.files[i]; }
+    // 存过一次又存的换成新的；别的文件夹里碰巧同名的是另一个文件，两个都留
+    if (old) machine.files.splice(i, 1);
+    Object.assign(rec, spot); machine.files.push(rec); read.push(rec);
   }
   machine.files.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
   reportEdited = false;
   dedupe();
+  read.forEach(f => FRESH.set(f, sigOf(f)));
   render();
   markDirty(machine);
+}
+// 两条记录是不是同一个排版文件：名字一样，而且保存时间一样，或者在同一台电脑的同一个位置
+function sameFile(a, b) {
+  if (a.name !== b.name || a.handAdded || b.handAdded) return a.name === b.name;
+  if (a.mtime && a.mtime === b.mtime) return true;
+  if (a.dev && b.dev && a.dev !== b.dev) return false;
+  if (a.path && b.path && a.path.includes('/') && b.path.includes('/')) return ('/' + a.path).endsWith('/' + b.path) || ('/' + b.path).endsWith('/' + a.path);
+  // 单独拖进来的看不到位置：里面一个相同的单都没有，才算是两个文件
+  const k = f => (f.batches || []).filter(x => x.no).map(x => batchKey(x.folder)), x = k(a), y = new Set(k(b));
+  return !x.length || !y.size || x.some(n => y.has(n));
 }
 
 // ---------- 重打 / 重复自动排除 ----------
@@ -866,6 +882,7 @@ function render() {
       from.files.splice(from.files.indexOf(f), 1); m.files.push(f);
       reportEdited = false; save(); dedupe(); render(); markDirty(from); markDirty(m);
     });
+    for (const k of ['group', 'range', 'm']) card.querySelectorAll(`[data-${k}]`).forEach(el => { el._f = m.files[+el.dataset[k]]; });
     card.querySelectorAll('[data-on]').forEach(el => el.onchange = () => { const f = m.files[+el.dataset.on]; f.on = el.checked; f.manual = true; reportEdited = false; dedupe(); render(); markDirty(m); });
     card.querySelectorAll('[data-group]').forEach(el => el.oninput = () => { m.files[+el.dataset.group].group = el.value; reportEdited = false; updateReport(); markDirty(m, 1200); });
     card.querySelectorAll('[data-range]').forEach(el => el.oninput = () => { const f = m.files[+el.dataset.range]; f.range = el.value; f.rangeFixed = true; delete f.wasRange; reportEdited = false; updateReport(); markDirty(m, 1200); });
@@ -970,11 +987,12 @@ $('saveTxt').onclick = () => download(`${$('date').value || '日报'} 打印米�
 
 // ---------- 两台电脑同步（存到自己的 GitHub 私有仓库） ----------
 // 每台机器每天一个文件：data/2026-12-06/0号机.json，谁改了哪台就只写哪台的文件
-const SY = { gid: '', key: null, cfg: null, day: '', shas: {}, timers: {}, busy: new Set(), poll: null, loading: null };
+const SY = { gid: '', key: null, cfg: null, day: '', shas: {}, poll: null, loading: null };
 try { SY.cfg = JSON.parse(localStorage.getItem('mishu-sync') || 'null'); } catch {}
 function syState(t, bad) { const e = $('syncState'); e.textContent = t; e.style.color = bad ? '#c2410c' : 'var(--muted)'; }
-function dayKey() {
-  const m = $('date').value.trim().match(/^(\d{1,2})[.\-\/月](\d{1,2})/);
+const dayKey = () => dayKeyOf($('date').value.trim());
+function dayKeyOf(md) {
+  const m = md.match(/^(\d{1,2})[.\-\/月](\d{1,2})/);
   if (!m) return '';
   const now = new Date(); let y = now.getFullYear();
   if (new Date(y, +m[1] - 1, +m[2]) - now > 60 * 864e5) y--;
@@ -986,7 +1004,11 @@ async function gh(path, opt = {}, cfg = SY.cfg) {
   const r = await fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { cache: 'no-store', ...opt,
     headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(opt.headers || {}) } });
   if (r.status === 404) return null;
-  if (!r.ok) { const e = new Error(r.status === 401 ? '密钥不对或已过期' : r.status === 403 ? '密钥没有这个仓库的读写权限' : 'GitHub 返回 ' + r.status); e.status = r.status; throw e; }
+  if (!r.ok) {
+    let why = ''; if (r.status === 403 || r.status === 429) try { why = (await r.json()).message || ''; } catch {}
+    const busy = r.status === 429 || r.status === 403 && (/rate limit|abuse/i.test(why) || r.headers.get('x-ratelimit-remaining') === '0' || r.headers.get('retry-after'));
+    const e = new Error(r.status === 401 ? '密钥不对或已过期' : busy ? 'GitHub 说问得太频繁' : r.status === 403 ? '密钥没有这个仓库的读写权限' : 'GitHub 返回 ' + r.status); e.status = r.status; throw e;
+  }
   return r.json();
 }
 // 组：组密码 → 文件夹名（哈希，看不出密码）+ 加密钥匙
@@ -1013,37 +1035,164 @@ async function unseal(text) {
 }
 const fpath = (day, name) => `contents/data/${SY.gid}/${day}/${encodeURIComponent(name)}.json`;
 
+// 还没传上去的改动：日期/机器 → { day, name, files, … }。传成功才拿掉；没传成会一直自动再传，刷新、关掉网页也不丢。
+// files 就是那台机器当时的那份列表，换了日期以后也还是原来那天的，不会传到别的日期去。
+SY.out = new Map(); SY.base = new Map(); SY.by = new Map();
+const FRESH = new WeakMap();   // 刚从排版文件读出来、还没人动过的记录
+const UNSENT = 'mishu-unsent';
+const fileId = f => f.handAdded ? f.name : f.name + '|' + (f.mtime || 0);
+// 一条记录的样子缩成一个短记号，用来看它有没有被改过（自动勾掉的重打不算改）
+function sigOf(f) {
+  const t = JSON.stringify({ ...f, on: f.manual ? f.on : 0, dupOf: 0, partial: 0 }); let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  return ((a ^ b >>> 15) >>> 0).toString(36) + ((b ^ a >>> 13) >>> 0).toString(36);
+}
+const good = l => l.filter(f => !f.error);
+const baseOf = files => new Map(good(files).map(f => [fileId(f), sigOf(f)]));
+const sameList = (a, b) => { const x = baseOf(a), y = baseOf(b); return x.size === y.size && [...x].every(([id, sig]) => y.get(id) === sig); };
+// 云端的记录被别的电脑改过：两边合起来，谁的都不丢。base 是上次两边一样时的样子
+function mergeFiles(base, mine, theirs) {
+  const L = new Map(good(mine).map(f => [fileId(f), f])), R = new Map(theirs.map(f => [fileId(f), f])), out = [];
+  const mineChanged = f => base && base.has(fileId(f)) ? base.get(fileId(f)) !== sigOf(f) : !FRESH.has(f) || FRESH.get(f) !== sigOf(f);
+  for (const f of mine) {
+    const id = fileId(f);
+    if (f.error) out.push(f);
+    else if (R.has(id)) out.push(mineChanged(f) ? f : R.get(id));
+    else if (!(base && base.has(id)) || mineChanged(f)) out.push(f);   // 上次有、现在云端没有了，这里也没动过：别人删掉的
+  }
+  for (const [id, f] of R) if (!L.has(id) && !(base && base.has(id)) && !good(mine).some(x => sameFile(x, f) && (x.mtime || 0) >= (f.mtime || 0))) out.push(f);
+  return out;
+}
+function keepUnsent() {
+  try {
+    const all = JSON.parse(localStorage.getItem(UNSENT) || '{}');
+    for (const [key, e] of SY.out) all[e.gid + '/' + key] = { gid: e.gid, day: e.day, name: e.name, t: e.t, files: good(e.files), base: SY.base.has(key) ? [...SY.base.get(key)] : null };
+    localStorage.setItem(UNSENT, JSON.stringify(all));
+  } catch {}
+}
+function dropUnsent(e, key) {
+  try { const all = JSON.parse(localStorage.getItem(UNSENT) || '{}'), k = e.gid + '/' + key;
+    if (all[k] && all[k].t <= e.t) { delete all[k]; localStorage.setItem(UNSENT, JSON.stringify(all)); } } catch {}
+}
+// 上次没传完就关掉、刷新了的：接着传
+function loadUnsent() {
+  let all = {}; try { all = JSON.parse(localStorage.getItem(UNSENT) || '{}'); } catch {}
+  let old = false;
+  for (const [k, e] of Object.entries(all)) {
+    if (Date.now() - e.t > 30 * 864e5) { delete all[k]; old = true; continue; }
+    const key = e.day + '/' + e.name;
+    if (e.gid !== SY.gid || SY.out.has(key)) continue;
+    if (e.base && !SY.base.has(key)) SY.base.set(key, new Map(e.base));
+    SY.out.set(key, { gid: e.gid, day: e.day, name: e.name, t: e.t, files: e.files, gen: 1, fails: 0 });
+    later(key, 500);
+  }
+  if (old) try { localStorage.setItem(UNSENT, JSON.stringify(all)); } catch {}
+}
+// 这一天有没传上去的，先照没传的显示
+function showUnsent() {
+  for (const e of SY.out.values()) if (e.day === SY.day) {
+    let m = machines.find(x => x.name === e.name);
+    if (!m) { m = newMachine(e.name); machines.push(m); save(); }
+    if (m.files !== e.files) { m.files = m.files.length ? mergeFiles(null, m.files, e.files) : e.files; e.files = m.files; }
+  }
+}
+addEventListener('pagehide', keepUnsent);
+
 function markDirty(m, delay = 300) {
   m.updatedAt = Date.now();
   if (!SY.cfg) return;
-  SY.busy.add(m.name);
-  clearTimeout(SY.timers[m.name]);
-  SY.timers[m.name] = setTimeout(() => pushMachine(m), delay);
+  const day = SY.day || dayKey(); if (!day) return;
+  const key = day + '/' + m.name, e = SY.out.get(key) || { day, name: m.name, gen: 0, fails: 0 };
+  e.gid = SY.gid; e.files = m.files; e.t = m.updatedAt; e.gen++; SY.out.set(key, e);
+  later(key, delay); syShow();
 }
-async function pushMachine(m) {
-  const day = SY.day || dayKey(); if (!day || !SY.cfg) return;
-  const key = day + '/' + m.name;
-  const body = await seal({ name: m.name, updatedAt: m.updatedAt || Date.now(), files: m.files.filter(f => !f.error) });
-  if (!SY.key) return;
-  syState('正在上传…');
+function later(key, ms) { const e = SY.out.get(key); if (!e) return; clearTimeout(e.timer); e.timer = setTimeout(() => pushDay(key), ms); }
+const retryAll = () => { for (const [key, e] of SY.out) if (e.fails && !e.sending) later(key, 0); };
+addEventListener('online', retryAll);
+// 同步状态那行字：有没传上去的就一直写着，不会被「已同步」盖掉
+function syShow(okText) {
+  if (okText) SY.okText = okText;
+  const bad = [...SY.out.values()].filter(e => e.fails);
+  if (bad.length) return syState(`⚠ ${[...new Set(bad.map(e => (e.day === SY.day ? '' : e.day.slice(5).replace('-', '.').replace(/^0/, '') + ' ') + e.name))].join('、')} 的改动还没传上去（${bad[0].why}），会自动再传`, true);
+  if (SY.pullBad) return syState('同步失败：' + SY.pullBad, true);
+  if (SY.out.size) return syState('正在上传…');
+  syState(SY.okText || '已同步');
+}
+const syOk = () => '已同步 ' + new Date().toTimeString().slice(0, 5);
+async function pushDay(key) {
+  const e = SY.out.get(key); if (!e || e.sending) return;
+  if (!SY.cfg || !SY.key || e.gid && e.gid !== SY.gid) return;   // 钥匙还没算好：startSync 会再叫一次
+  e.gid = SY.gid; e.sending = true; clearTimeout(e.timer); syShow();
+  const gid = SY.gid;
   try {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (!SY.shas[key]) { const cur = await gh(fpath(day, m.name)); if (cur) SY.shas[key] = cur.sha; }
+    for (let n = 0; ; n++) {
+      // 不知道云端现在是什么样（刚打开、别人刚写过）：先看一眼，把两边合起来
+      if (!SY.shas[key]) {
+        const cur = await gh(fpath(e.day, e.name)); if (gid !== SY.gid) return;
+        if (cur) {
+          let v = null; try { v = await unseal(b64d(cur.content)); } catch {}
+          if (v) takeTheirs(key, e, v);
+          SY.shas[key] = cur.sha;
+        } else SY.base.delete(key);
+      }
+      const gen = e.gen, base = baseOf(e.files), by = { ...SY.by.get(key) };
+      if (AU.on && AU.dir && AU.machine === e.name) by[FT.id] = { n: FT.name, t: Date.now() }; else delete by[FT.id];
+      const body = await seal({ name: e.name, updatedAt: e.t, files: good(e.files), by });
       try {
-        const r = await ghWrite(() => gh(fpath(day, m.name), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: `${day} ${m.name}`, content: b64e(body), ...(SY.shas[key] ? { sha: SY.shas[key] } : {}) }) }), 2);
-        SY.shas[key] = r.content.sha; break;
-      } catch (e) { if ((e.status === 409 || e.status === 422) && attempt === 0) { delete SY.shas[key]; continue; } throw e; }
+        const r = await ghWrite(() => gh(fpath(e.day, e.name), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: `${e.day} ${e.name}`, content: b64e(body), ...(SY.shas[key] ? { sha: SY.shas[key] } : {}) }) }), 0);
+        if (!r || !r.content) throw new Error('找不到存数据的仓库');
+        if (gid !== SY.gid) return;
+        SY.shas[key] = r.content.sha; SY.base.set(key, base); SY.by.set(key, by); e.fails = 0;
+        if (e.gen !== gen) { n = -1; continue; }   // 传的时候又改了：接着传
+        clearTimeout(e.timer); SY.out.delete(key); dropUnsent(e, key); authOk(); syShow(syOk()); return;
+      } catch (x) {
+        if ((x.status === 409 || x.status === 422) && n < 6) { delete SY.shas[key]; await sleep(300 + Math.random() * 700 * (n + 1)); continue; }
+        throw x;
+      }
     }
-    syState('已同步 ' + new Date().toTimeString().slice(0, 5));
-  } catch (e) { syState('上传失败：' + e.message, true); }
-  SY.busy.delete(m.name);
+  } catch (x) {
+    e.fails++; e.why = ghErr(x); authBad(x);
+    keepUnsent(); syShow();
+    later(key, x.status === 401 ? 5 * 60e3 : Math.min(60e3, 5e3 * 2 ** Math.min(e.fails - 1, 4)));
+  } finally { e.sending = false; }
 }
+// 别的电脑写过的记录，合进手上还没传的
+function takeTheirs(key, e, v) {
+  SY.by.set(key, v.by || {});
+  const all = mergeFiles(SY.base.get(key), e.files, v.files || []);
+  SY.base.set(key, baseOf(v.files || []));
+  if (all.length === e.files.length && all.every((f, i) => f === e.files[i])) { sameWarn(); return; }
+  const m = e.day === SY.day && machines.find(x => x.files === e.files);
+  if (m) { all.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true })); m.files = all; }
+  e.files = all; e.gen++;
+  if (m) { reportEdited = false; dedupe(); renderKeep(); }
+  sameWarn();
+}
+// 重新画，但正在打字的那一格不丢
+function renderKeep() {
+  const el = document.activeElement, card = el && el.closest && el.closest('#machines .card'), at = card && ['group', 'range', 'm'].find(k => el.dataset[k] != null);
+  const m = card && machines.find(x => x.id === +card.dataset.mid), was = at && el._f, val = at && el.value, sel = at && at !== 'm' && [el.selectionStart, el.selectionEnd];
+  render();
+  if (!was || !m) return;
+  const i = m.files.findIndex(f => f === was || fileId(f) === fileId(was)); if (i < 0) return;
+  const now = document.querySelector(`#machines .card[data-mid="${m.id}"] [data-${at}="${i}"]`); if (!now) return;
+  const pick = now.onfocus; now.onfocus = null; now.focus(); now.onfocus = pick; now.value = val; if (sel) try { now.setSelectionRange(sel[0], sel[1]); } catch {}
+}
+// 两台电脑的「这台电脑是」选成了同一台机器：米数合在一起算，说一声
+function sameWarn() {
+  const w = $('sameWarn'), by = AU.on && AU.dir && SY.day === dayKeyOf(todayMD()) ? SY.by.get(SY.day + '/' + AU.machine) || {} : {};
+  const others = Object.entries(by).filter(([id, x]) => id !== FT.id && Date.now() - x.t < 864e5).map(([, x]) => x.n);
+  w.style.display = others.length ? '' : 'none'; if (!others.length) return;
+  w.innerHTML = `「${esc(others.join('、'))}」也选成了「${esc(AU.machine)}」，两台的米数现在合在一起，没有少。要分开算，其中一台要改。 <button id="sameFix" style="margin-left:8px">改这台电脑</button>`;
+  $('sameFix').onclick = () => $('autoBtn').onclick();
+}
+const ghErr = e => e.status === 401 ? '密钥不对或已过期' : e.status === 403 ? e.message : e.status ? e.message : /fetch|network/i.test(e.message) ? '网断了' : e.message;
 async function pull() {
   const day = SY.day; if (!day || !SY.cfg || !SY.gid) return;
   try {
     const list = await gh(`contents/data/${SY.gid}/${day}`);
-    let changed = false;
+    let changed = false; const got = [];
     for (const it of (Array.isArray(list) ? list : [])) {
       if (!it.name.endsWith('.json')) continue;
       if (it.name === '_day.json') {
@@ -1056,34 +1205,38 @@ async function pull() {
       }
       if (it.name[0] === '_') continue;
       const name = it.name.slice(0, -5), key = day + '/' + name;
-      if (SY.shas[key] === it.sha || SY.busy.has(name)) continue;
+      if (SY.shas[key] === it.sha || SY.out.has(key)) continue;   // 手上有没传的：上传的时候会和云端合起来
       const d = await gh(`contents/data/${SY.gid}/${day}/${encodeURIComponent(it.name)}`);
       if (!d || SY.day !== day) return;
-      SY.shas[key] = d.sha;
-      let v; try { v = await unseal(b64d(d.content)); } catch { continue; }   // 解不开 = 不是本组的
+      let v; try { v = await unseal(b64d(d.content)); } catch { SY.shas[key] = d.sha; continue; }   // 解不开 = 不是本组的
+      if (SY.day !== day) return;
+      if (SY.out.has(key)) continue;   // 读的这一下刚好改了
+      SY.shas[key] = d.sha; SY.by.set(key, v.by || {});
       let m = machines.find(x => x.name === v.name);
       if (!m) { m = newMachine(v.name); machines.push(m); save(); }
-      if ((m.updatedAt || 0) > (v.updatedAt || 0) && m.files.length) continue;   // 本地更新，等上传
-      if (m.updatedAt && m.updatedAt === v.updatedAt && m.files.length) { m.synced = true; continue; }   // 一样的（网页自己更新后接着用），不用换，手动改过的日报也还在
-      m.files = v.files || []; m.updatedAt = v.updatedAt; m.synced = true; changed = true;
+      if (m.updatedAt && m.updatedAt === v.updatedAt && m.files.length && sameList(m.files, v.files || [])) { m.synced = true; got.push([key, m]); continue; }   // 一样的（网页自己更新后接着用），不用换，手动改过的日报也还在
+      m.files = v.files || []; m.updatedAt = v.updatedAt; m.synced = true; changed = true; got.push([key, m]);
     }
-    if (changed) { reportEdited = false; dedupe(); render(); }
-    syState('已同步 ' + new Date().toTimeString().slice(0, 5));
-  } catch (e) { syState('同步失败：' + e.message, true); }
+    if (changed) { reportEdited = false; dedupe(); renderKeep(); }
+    for (const [key, m] of got) SY.base.set(key, baseOf(m.files));
+    SY.pullBad = ''; authOk(); syShow(syOk()); sameWarn();
+  } catch (e) { SY.pullBad = ghErr(e); authBad(e); syShow(); }
 }
 // 切换到当前日期：换了日期就清空，再拉取那天的云端数据
 function syncDay() {
   if (!SY.cfg) return Promise.resolve();
   const day = dayKey(); if (!day) return Promise.resolve();
   if (day !== SY.day) {
+    for (const [key, e] of SY.out) if (SY.base.has(key)) e.base = SY.base.get(key);   // 还没传的那几份，记着它们原来的样子
     if (SY.day) {   // 换了日期才清空
       machines.forEach(m => { m.files = []; m.updatedAt = 0; m.synced = false; });
       let st = {}; try { st = JSON.parse(localStorage.getItem('mishu-settings') || '{}'); } catch {}
       const today = $('date').value.trim() === todayMD();
       $('tIn').value = today ? st.tIn || '' : ''; $('tOut').value = today ? st.tOut || '' : ''; SY.timesAt = 0;
     }
-    SY.day = day; SY.shas = {};
-    render(); syState('正在读取 ' + $('date').value + ' 的数据…');
+    SY.day = day; SY.shas = {}; SY.base.clear(); SY.by.clear();
+    for (const [key, e] of SY.out) if (e.base) SY.base.set(key, e.base);
+    showUnsent(); dedupe(); render(); sameWarn(); syState('正在读取 ' + $('date').value + ' 的数据…');
     SY.loading = pull();
   }
   return SY.loading || Promise.resolve();
@@ -1094,23 +1247,40 @@ async function saveMeta(meta) {
   return ghWrite(async () => { const old = await gh(path).catch(() => null);
     return gh(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'meta', content: b64e(JSON.stringify(meta)), ...(old ? { sha: old.sha } : {}) }) }); });
 }
-async function loadMeta() { try { const d = await gh('contents/data/_meta.json'); if (d) { SY.exp = JSON.parse(b64d(d.content)).exp || ''; checkExp(); } } catch {} }
+async function loadMeta() {
+  try { SY.exp = SY.exp || localStorage.getItem('mishu-exp') || ''; } catch {}   // 过期以后读不到云端，靠这台电脑记着的
+  checkExp();
+  try { const d = await gh('contents/data/_meta.json'); if (d) { SY.exp = JSON.parse(b64d(d.content)).exp || ''; keepExp(); checkExp(); } } catch {}
+}
+const keepExp = () => { try { localStorage.setItem('mishu-exp', SY.exp || ''); } catch {} };
+// GitHub 说密钥不行（401）：不管知不知道到期日，都用红条说出来
+function authBad(e) { if (e.status === 401 && !SY.keyBad) { SY.keyBad = true; checkExp(); } }
+function authOk() { if (SY.keyBad) { SY.keyBad = false; checkExp(); } }
 function checkExp() {
-  const w = $('expWarn'); if (!SY.exp || !SY.cfg) { w.style.display = 'none'; return; }
+  const w = $('expWarn'); if ((!SY.exp && !SY.keyBad) || !SY.cfg) { w.style.display = 'none'; return; }
+  const how = '请到 GitHub 重新生成一个密钥，在「☁ 同步设置」→「访问密钥」里换上并填新的到期日，再把新的邀请链接发给同事。';
+  if (SY.keyBad) {
+    w.style.display = ''; w.style.background = '#fef2f2'; w.style.border = '1px solid #fca5a5'; w.style.color = '#991b1b';
+    w.innerHTML = `⚠ 同步密钥<b>不能用了</b>${SY.exp ? `（到期日 ${esc(SY.exp)}）` : ''}，多半是过期了。现在同步、传文件、历史都停了；这台电脑上的改动先存着，换好密钥会自动补传。` + how;
+    return;
+  }
   const days = Math.round((new Date(SY.exp + 'T00:00:00') - new Date(new Date().toDateString())) / 864e5);   // 0 = 今天到期
   if (days > 7) { w.style.display = 'none'; return; }
   w.style.display = '';
   const ok = days >= 0;
   w.style.background = ok ? '#fff7ed' : '#fef2f2'; w.style.border = '1px solid ' + (ok ? '#fdba74' : '#fca5a5'); w.style.color = ok ? '#9a3412' : '#991b1b';
   w.innerHTML = (days > 0 ? `⚠ 同步密钥还有 <b>${days} 天</b>到期（${SY.exp}）。` : days === 0 ? `⚠ 同步密钥<b>今天</b>到期（${SY.exp}）。` : `⚠ 同步密钥已经过期（${SY.exp}），同步、传文件、历史都用不了了。`)
-    + '请到 GitHub 重新生成一个密钥，在「☁ 同步设置」→「访问密钥」里换上并填新的到期日，再把新的邀请链接发给同事。';
+    + how;
 }
 setInterval(checkExp, 3600e3);
 async function startSync() {
   clearInterval(SY.poll);
   if (!SY.cfg || !SY.cfg.pass) { SY.cfg = SY.cfg && SY.cfg.pass ? SY.cfg : null; SY.key = null; ftStop(); syState('未开启同步'); return; }
-  const g = await groupOf(SY.cfg.pass); SY.gid = g.gid; SY.key = g.key;
-  SY.day = ''; syncDay(); loadMeta();
+  const g = await groupOf(SY.cfg.pass); SY.gid = g.gid; SY.key = g.key; SY.keyBad = false; SY.pullBad = '';
+  for (const [key, e] of SY.out) if (e.gid && e.gid !== g.gid) SY.out.delete(key);   // 换了组：上一组的不传到这一组
+  loadUnsent();
+  const local = machines.filter(m => m.files.length && !m.synced);   // 开同步前、没网时已经在页面上的：和云端合起来
+  SY.day = ''; syncDay(); local.forEach(m => markDirty(m)); for (const key of SY.out.keys()) later(key, 300); loadMeta();
   SY.poll = setInterval(() => { if (!document.hidden) pull(); }, 20000);
   ftStart();
 }
@@ -1160,13 +1330,12 @@ $('syncSave').onclick = async () => {
     if (j.permissions && !j.permissions.push) throw new Error('密钥没有写入权限，请给 Contents 选 Read and write');
     SY.cfg = cfg; try { localStorage.setItem('mishu-sync', JSON.stringify(cfg)); } catch {}
     const exp = $('syncExp').value;
-    if (exp && exp !== SY.exp) { SY.exp = exp; checkExp(); saveMeta({ exp }).catch(() => {}); }
+    if (exp && exp !== SY.exp) { SY.exp = exp; keepExp(); checkExp(); saveMeta({ exp }).catch(() => {}); }
     $('syncDlg').close();
     if (changedGroup && SY.gid) machines.forEach(m => { m.files = []; m.updatedAt = 0; });   // 换组：清掉上一组的数据
-    const local = machines.filter(m => m.files.length);
-    await startSync();
+    if (changedGroup) keepUnsent();
+    await startSync();   // 开同步前已经拖进来的，也会传上去
     await SY.loading;
-    local.forEach(m => { if (!m.synced && m.files.length) markDirty(m); });   // 开同步前已经拖进来的，传上去
   } catch (e) { msg.style.color = '#c2410c'; msg.textContent = '连接失败：' + e.message; }
 };
 
@@ -1779,7 +1948,7 @@ async function autoScan() {
   if (!AU.on || !AU.dir) return;
   if (AU.busy) { AU.again = true; return; }   // 正在读，读完马上再来一次（比如刚改了设置）
   const md = $('date').value.trim();
-  if (md !== todayMD()) return;   // 在看以前的记录时不动
+  if (md !== todayMD() && md !== DAY.live) return;   // 在看以前的记录时不动；刚过零点、还停在昨天的接着读昨天的
   const m = machines.find(x => x.name === AU.machine);
   if (!m) { autoState('📂 自动读取：找不到「' + AU.machine + '」', true); return; }
   let perm = 'granted'; try { perm = await AU.dir.queryPermission({ mode: 'read' }); } catch {}
@@ -1821,6 +1990,30 @@ async function autoScan() {
   } catch (e) { autoState('📂 自动读取出错', true); AU.last = '读取出错：' + fsErr(e); if (e && e.name === 'NotFoundError') { AU.dir = null; } }
   finally { AU.busy = false; if (AU.again) { AU.again = false; setTimeout(autoScan, 0); } }
 }
+// ---------- 过了零点：网页一直开着，也自己换到新的一天 ----------
+// live：这个网页正在记的那一天。零点以后，等 10 分钟没人用（或者电脑刚睡醒）再换，免得打断正在核对昨天的人。
+const DAY = { live: todayMD(), tick: Date.now() };
+function dayTick() {
+  const now = Date.now(), woke = now - DAY.tick > 5 * 60e3, t = todayMD(), shown = $('date').value.trim(); DAY.tick = now;
+  const w = $('dayWarn');
+  if (DAY.live === t) { w.style.display = 'none'; return; }
+  if (shown !== DAY.live) { DAY.live = t; w.style.display = 'none'; return; }   // 你已经自己换过日期了
+  // 换过去会丢东西的不自己换：没开同步的（记录只在这个网页里）、手动改过日报文字的
+  const keep = !SY.cfg && machines.some(m => m.files.length) || reportEdited;
+  if (!keep && (woke || now - UP.used > 10 * 60e3) && !document.querySelector('dialog[open]') && !DRAG && !AU.busy) { newDay(t); return; }
+  if (w.style.display === 'none') {
+    w.innerHTML = `已经是 ${t} 了，这里还停在 ${esc(shown)}。${keep ? (reportEdited ? '你手动改过日报，先复制好再换。' : '没开同步，换过去前先把日报复制好。') : ''} <button id="dayGo" style="margin-left:8px">换到今天</button>`;
+    w.style.display = ''; $('dayGo').onclick = () => newDay(t);
+  }
+}
+function newDay(t) {
+  if (!SY.cfg) machines.forEach(m => { m.files = []; });
+  DAY.live = t; $('date').value = t; $('dayWarn').style.display = 'none'; reportEdited = false; AU.seen.clear(); AU.stats = null;
+  updateReport(); render(); Promise.resolve(syncDay()).then(() => autoScan());
+}
+setInterval(dayTick, 30e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) dayTick(); });
+
 function autoStart() { clearInterval(AU.timer); if (AU.on && AU.dir) { autoScan(); AU.timer = setInterval(autoScan, 30000); } else autoState('📂 自动读取'); }
 idb('readonly', st => st.get('autodir')).then(d => { if (d) { AU.dir = d; autoStart(); } }).catch(() => {});
 $('autoBtn').onclick = async () => {
@@ -1842,7 +2035,9 @@ $('autoPick').onclick = async () => {
 };
 $('autoSave').onclick = async () => {
   const d = AU.pick || AU.dir; if (!d) { $('autoMsg').textContent = '先选打印文件夹'; return; }
-  AU.dir = d; AU.pick = null; AU.machine = $('autoMachine').value; AU.on = true; AU.seen.clear(); AU.stats = null; autoUnskipToday();
+  const was = machines.find(x => x.name === AU.machine);
+  AU.dir = d; AU.pick = null; AU.machine = $('autoMachine').value;
+  if (was && was.name !== AU.machine && (SY.by.get(SY.day + '/' + was.name) || {})[FT.id]) markDirty(was);   // 不再算那台机器的电脑了 AU.on = true; AU.seen.clear(); AU.stats = null; autoUnskipToday();
   try { localStorage.setItem('mishu-auto', JSON.stringify({ machine: AU.machine, on: true })); } catch {}
   idb('readwrite', st => st.put(d, 'autodir')).catch(() => {});
   $('autoDlg').close(); autoStart();
@@ -1913,7 +2108,7 @@ async function upKeepsFolders() {
 function upBusy() {
   const now = Date.now();
   if (FT.jobs.size || FT.retry.size || FT.files.length || FT.pending.size) UP.ft = now;   // 传文件断了会自己重连，刚传过的也等一等
-  return now - UP.used < UP_IDLE || now - UP.ft < UP_FT || !!DRAG || !!document.querySelector('dialog[open]') || SY.busy.size > 0 || AU.busy;
+  return now - UP.used < UP_IDLE || now - UP.ft < UP_FT || !!DRAG || !!document.querySelector('dialog[open]') || [...SY.out.values()].some(e => e.sending || !e.fails) || AU.busy;
 }
 async function upLook() {
   const r = await fetch(location.pathname, { cache: 'reload' });   // 顺便放进浏览器缓存，等下换的时候断网也不怕
@@ -1923,7 +2118,7 @@ async function upLook() {
   return tried.v === v && Date.now() - tried.t < 6 * 3600e3 ? '' : v;   // 换过一次没换成的，过几小时再试
 }
 function upSave() {
-  sessionStorage.setItem('mishu-resume', JSON.stringify({ t: Date.now(), from: UP.ver, machines, nextId, date: $('date').value, tIn: $('tIn').value, tOut: $('tOut').value, timesAt: SY.timesAt || 0,
+  sessionStorage.setItem('mishu-resume', JSON.stringify({ t: Date.now(), from: UP.ver, machines, nextId, date: $('date').value, tIn: $('tIn').value, tOut: $('tOut').value, timesAt: SY.timesAt || 0, live: DAY.live,
     report: reportEdited ? $('report').value : null, seen: [...AU.seen], early: [...AU.early], y: scrollY }));
   sessionStorage.setItem('mishu-up-tried', JSON.stringify({ v: UP.next, t: Date.now() }));
 }
@@ -1931,7 +2126,7 @@ function upResume() {
   let s = null;
   try { s = JSON.parse(sessionStorage.getItem('mishu-resume') || 'null'); sessionStorage.removeItem('mishu-resume'); } catch {}
   if (!s || Date.now() - s.t > 12 * 3600e3 || !Array.isArray(s.machines)) return;
-  machines = s.machines; nextId = s.nextId; $('date').value = s.date; $('tIn').value = s.tIn; $('tOut').value = s.tOut; SY.timesAt = s.timesAt;
+  machines = s.machines; nextId = s.nextId; $('date').value = s.date; $('tIn').value = s.tIn; $('tOut').value = s.tOut; SY.timesAt = s.timesAt; if (s.live) DAY.live = s.live;
   if (s.report != null) { reportEdited = true; $('report').value = s.report; }
   AU.seen = new Map(s.seen); AU.early = new Map(s.early);
   if (s.box) card('box', { k: 'ok', at: Date.now(), title: s.box.text, info: s.box.stat ? [['', s.box.stat]] : [] });   // 从 12.27-1 换过来的
