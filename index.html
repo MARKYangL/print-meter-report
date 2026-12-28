@@ -1312,11 +1312,20 @@ function dayKeyOf(md) {
 const b64e = str => { const u = new TextEncoder().encode(str); let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(b); };
 const b64d = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
 // 连得上、但一直不回话的：到时间就算没成，好让后面排队的接着走、过一会儿再试。不然会一直挂着
-function inTime(ms, ask) {
-  const c = new AbortController(); let t;
-  return Promise.race([ask(c.signal), new Promise((_, no) => { t = BG.after(() => { no(new Error('网连得上，但一直没有回音')); c.abort(); }, ms); })]).finally(() => BG.clear(t));
+const ASKS = new Set();   // 正等着回音的
+function inTime(ms, ask, keep) {
+  const c = new AbortController(), a = { at: Date.now(), keep }; let t;
+  return Promise.race([ask(c.signal), new Promise((_, no) => { a.kill = () => { no(new Error('网连得上，但一直没有回音')); c.abort(); }; t = BG.after(a.kill, ms); ASKS.add(a); })]).finally(() => { BG.clear(t); ASKS.delete(a); });
 }
-const gh = (path, opt = {}, cfg = SY.cfg) => inTime(opt.method ? 60e3 : 30e3, signal => ghAsk(path, { ...opt, signal }, cfg)).then(r => { SY.deaf = false; return r; });
+const gh = (path, opt = {}, cfg = SY.cfg, at = Date.now()) => inTime(opt.method ? 60e3 : 30e3, signal => ghAsk(path, { ...opt, signal }, cfg), /\/inbox\/[^/]+\/m/.test(path)).then(r => { netBack(at); return r; });
+// 网断了、没回音以后又通了（收件箱每 4 秒看一次，最先知道）：比这一次（at）问得还早、却还没回音的不等了，马上重新读、重新传
+async function netBack(at) {
+  if (!SY.down && !SY.deaf || SY.backing || Date.now() - (SY.backAt || 0) < 15e3) return;   // 时好时坏的网，别几秒就重来一遍
+  SY.backing = true; SY.backAt = Date.now();
+  for (const a of [...ASKS]) if (!a.keep && a.at < at) a.kill();
+  await sleep(50);   // 等挂着的那几个收好尾
+  SY.down = SY.deaf = SY.backing = false; pull(); retryAll();
+}
 async function ghAsk(path, opt, cfg) {
   const r = await fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { cache: 'no-store', ...opt,
     headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(opt.headers || {}) } });
@@ -1455,11 +1464,15 @@ function syShow(okText) {
   if (SY.out.size) return syState('正在上传…');
   syState(SY.okText || '已同步');
 }
-// 打开以后（或换了日期以后）还一次都没同步成：页面上只有这台电脑的数，别照着抄
+// 打开以后（或换了日期以后）还没同步好：页面上的数不全，别照着抄。
+// 今天的每一台都读过、这台电脑没传的也都和云端合好传上去了，才算同步好；写出来以后，没到这一步不会消失
 function syWarn() {
-  const w = $('syncWarn'), on = SY.cfg && SY.key && !SY.keyBad && SY.gotDay !== SY.day && (SY.deaf || SY.pullBad);
+  const w = $('syncWarn'), mine = [...SY.out.values()].filter(e => e.day === SY.day), bad = mine.find(e => e.fails);
+  if (SY.readDay === SY.day && !mine.length) SY.gotDay = SY.day;
+  const off = SY.deaf || SY.pullBad, on = SY.cfg && SY.key && !SY.keyBad && SY.gotDay !== SY.day && (off || bad || SY.warnDay === SY.day);
+  if (on) SY.warnDay = SY.day; else if (SY.gotDay === SY.day) SY.warnDay = '';
   w.style.display = on ? '' : 'none';
-  if (on) w.innerHTML = `⚠ <b>还没同步好，先别抄日报。</b>${esc(SY.pullBad || '网连得上，但一直没有回音')}，现在只看得到这台电脑上的数。会自己再试，同步好了这条就没了，不用刷新。`;
+  if (on) w.innerHTML = '⚠ <b>还没同步好，先别抄日报。</b>' + (off || bad ? `${esc(SY.pullBad || (off ? '网连得上，但一直没有回音' : bad.why))}，现在的数不全。会自己再试，同步好了这条就没了，不用刷新。` : '网通了，正在补上，好了这条就没了。');
 }
 const syOk = () => '已同步 ' + new Date().toTimeString().slice(0, 5);
 async function pushDay(key) {
@@ -1564,8 +1577,8 @@ async function pull() {
     }
     if (changed) { reportEdited = false; dedupe(); renderKeep(); }
     for (const [key, m] of got) setBase(key, baseOf(m.files));
-    SY.pullBad = ''; SY.deaf = false; SY.gotDay = day; SY.pulled = nth; authOk(); syShow(syOk()); sameWarn();
-  } catch (e) { if (SY.day !== day || nth < SY.pulled) return; SY.pullBad = ghErr(e); authBad(e); syShow(); }   // 早就问了、拖到现在才失败的，后来的已经同步好了就不算
+    SY.pullBad = ''; SY.readDay = day; SY.pulled = nth; authOk(); syShow(syOk()); sameWarn();
+  } catch (e) { if (SY.day !== day || nth < SY.pulled) return; SY.pullBad = ghErr(e); if (!e.status) SY.down = true; authBad(e); syShow(); }   // 早就问了、拖到现在才失败的，后来的已经同步好了就不算
 }
 // 切换到当前日期：换了日期就清空，再拉取那天的云端数据
 function syncDay() {
@@ -1579,7 +1592,7 @@ function syncDay() {
       const today = $('date').value.trim() === todayMD();
       $('tIn').value = today ? st.tIn || '' : ''; $('tOut').value = today ? st.tOut || '' : ''; SY.timesAt = 0;
     }
-    SY.day = day; SY.gotDay = ''; SY.pullBad = ''; SY.shas = {}; SY.base.clear(); SY.by.clear();
+    SY.day = day; SY.gotDay = SY.readDay = SY.warnDay = ''; SY.pullBad = ''; SY.shas = {}; SY.base.clear(); SY.by.clear();
     for (const [key, e] of SY.out) if (e.base) SY.base.set(key, e.base);
     showUnsent(); dedupe(); render(); sameWarn(); syState('正在读取 ' + $('date').value + ' 的数据…');
     SY.loading = pull();
@@ -1781,8 +1794,9 @@ async function checkInbox() {
   if (!SY.key || Date.now() < (FT.rest || 0) || Date.now() - (FT.looking || 0) < 30e3) return;   // 上一次还没看完就不重复看；断网卡住的 30 秒后不等它
   const mine = FT.looking = Date.now();
   try {
-    const r = await fetch(`https://api.github.com/repos/${SY.cfg.repo}/${P('inbox', FT.id)}`, { cache: 'no-store',
-      headers: { Authorization: `Bearer ${SY.cfg.token}`, Accept: 'application/vnd.github+json', ...(FT.etag ? { 'If-None-Match': FT.etag } : {}) } }).catch(() => null);
+    const r = await inTime(SY.down || SY.deaf ? 8000 : 30e3, signal => fetch(`https://api.github.com/repos/${SY.cfg.repo}/${P('inbox', FT.id)}`, { cache: 'no-store', signal,
+      headers: { Authorization: `Bearer ${SY.cfg.token}`, Accept: 'application/vnd.github+json', ...(FT.etag ? { 'If-None-Match': FT.etag } : {}) } }), true).catch(() => null);
+    if (r) netBack(mine);
     if (r && (r.status === 403 || r.status === 429)) FT.rest = Date.now() + 60e3;   // GitHub 嫌太频繁：歇一分钟
     if (!r || r.status === 304 || r.status === 404 || !r.ok) return;
     FT.etag = r.headers.get('ETag') || '';
@@ -1952,7 +1966,7 @@ async function sendFiles(peer, files, rs0) {
     ch.addEventListener('close', () => L.used && j.abort('连接断开了'));
     return L;
   };
-  const L0 = mkLane(), { pc, ch } = L0; L0.first = true;
+  const L0 = mkLane(), { pc, ch } = L0; L0.first = true; L0.k = 0;
   const tell = (c, L = L0) => L.ch.send(JSON.stringify(c));
   const stop = () => j.abort('已取消');
   const tellCancel = () => { send(peer.id, { type: 'cancel', id, t: Date.now() }).catch(() => {}); };
@@ -1970,11 +1984,11 @@ async function sendFiles(peer, files, rs0) {
     await pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
     await race(j, Promise.race([L0.up, sleep(20000).then(() => { throw new Error('两台电脑连不上：要在同一个局域网（同一个路由器）里'); })]));
     L0.used = true; j.active = true; j.last = Date.now(); began.t = began.t || Date.now();
-    let recv = 0, kept = 0, full = 0, okRes, fin = {}, wake = []; const rs = {}, spare = new Map(), miss = [], wait = { net: 0, disk: 0, read: 0 };
+    let recv = 0, recvAt = Date.now(), kept = 0, full = 0, okRes, fin = {}, wake = []; const rs = {}, spare = new Map(), miss = [], wait = { net: 0, disk: 0, read: 0 };
     const okP = new Promise(r => okRes = r);
     ch.onmessage = e => { if (typeof e.data !== 'string') return; const c = JSON.parse(e.data); j.last = Date.now();
       if (c.t === 'fileok') confirmed.add(c.path);
-      else if (c.t === 'got') { recv = c.n; if (recv >= total) full = full || Date.now(); if (c.w > kept) { kept = c.w; const l = wake; wake = []; l.forEach(r => r()); } }
+      else if (c.t === 'got') { recv = c.n; recvAt = Date.now(); if (recv >= total) full = full || Date.now(); if (c.w > kept) { kept = c.w; const l = wake; wake = []; l.forEach(r => r()); } }
       else if (c.t === 'laneok') { const L = spare.get(c.k); if (L) L.pc.setRemoteDescription({ type: 'answer', sdp: c.sdp }).catch(() => {}); }
       else if (c.t === 'miss') miss.push(...c.l);
       else if (c.t === 'ok') { recv = total; fin = c; miss.push(...(c.miss || [])); okRes(); }
@@ -1998,12 +2012,31 @@ async function sendFiles(peer, files, rs0) {
       }
     };
     const timed = async (k, p) => { const t = Date.now(); try { return await race(j, p); } finally { wait[k] += Date.now() - t; } };
+    // 网又慢又挤时，几条一起传反而互相挤：慢的、还要传很久的，隔一阵试几秒只用一条，明显更快才改，变回来也一样
+    let allow = FAST.lanes, idle = [];
+    const pace = async n => {
+      allow = n; const l = idle; idle = []; l.forEach(r => r());
+      for (let i = 0; i < 40 && [...spare.values()].some(L => L.used && L.k >= n && (L.busy || L.ch.bufferedAmount)); i++) await race(j, sleep(250));   // 停下的那几条先把手上的发完
+      await race(j, sleep(700)); const a = recv, t = recvAt; await race(j, sleep(3000)); return (recv - a) / Math.max(1, recvAt - t) * 1000;
+    };
+    const tune = async () => {
+      await race(j, sleep(2500));
+      for (let rest = 60e3; !j.done; await race(j, sleep(rest))) {
+        const now = allow, was = await pace(now);
+        if (spare.size && ![...spare.values()].some(L => L.used)) return;   // 多的几条没开成，没得比
+        if (was > 15e6 || (total - recv) / Math.max(1, was) < 30) continue;
+        const other = now > 1 ? 1 : FAST.lanes, got = await pace(other), again = await pace(now);
+        if (got > (other > 1 ? 1.1 : 1.05) * Math.max(was, again)) await pace(other);
+        rest = other === 1 && got < .7 * was ? 180e3 : 60e3;
+      }
+    };
     const run = async L => {
       const CH = Math.min((L.pc.sctp && L.pc.sctp.maxMessageSize) || 65536, 262144); L.ch.bufferedAmountLowThreshold = lo;
       for (;;) {
         fill(); const u = ready[0]; if (!u) return;
+        if (L.k >= allow) { await race(j, new Promise(r => idle.push(r))); continue; }
         if (fast && out - kept + u.len > FAST.win) { await timed('disk', new Promise(r => wake.push(r))); continue; }
-        ready.shift(); out += u.len; going++; L.used = true;
+        ready.shift(); out += u.len; going++; L.used = L.busy = true;
         const buf = await timed('read', u.data);
         if (j.done) await j.dead;
         if (L.ch.readyState !== 'open') throw new Error('连接断开了');
@@ -2015,13 +2048,13 @@ async function sendFiles(peer, files, rs0) {
           L.ch.send(new Uint8Array(buf, o, Math.min(CH, buf.byteLength - o)));
         }
         if (!fast && u.last) tell({ t: 'end' });
-        held -= u.len; going--;
+        held -= u.len; going--; L.busy = false;
         if (!going && !ready.length && !more()) sentAll();
       }
     };
     // 多开的通道：直接在第一条通道里商量，不用再经过 GitHub，第一条先传着。开不成的就算了
     const grow = async k => {
-      const L = mkLane(); spare.set(k, L);
+      const L = mkLane(); L.k = k; spare.set(k, L);
       try {
         await L.pc.setLocalDescription(await L.pc.createOffer()); await gathered(L.pc, 1500);
         if (j.done) return; tell({ t: 'lane', k, sdp: L.pc.localDescription.sdp });
@@ -2030,7 +2063,7 @@ async function sendFiles(peer, files, rs0) {
       } catch (e) { if (L.used) throw e; } finally { if (!L.used) try { L.pc.close(); } catch {} }
     };
     const work = [run(L0)];
-    if (fast && total > 4 << 20 && attempt < 3) for (let k = 1; k < FAST.lanes; k++) work.push(grow(k));   // 断过 3 次的，改回只用一条
+    if (fast && total > 4 << 20 && attempt < 3) { for (let k = 1; k < FAST.lanes; k++) work.push(grow(k)); if (FAST.lanes > 1) tune().catch(() => {}); }   // 断过 3 次的，改回只用一条
     const bad = new Promise((_, no) => work.forEach(p => p.catch(no))); bad.catch(() => {});
     if (files.length) await race(j, Promise.race([allSent, bad]));
     let slow = wait.net > 1.5 * Math.max(wait.disk, wait.read) ? 'net' : wait.disk > 1.5 * Math.max(wait.net, wait.read) ? 'disk' : '';
@@ -2142,7 +2175,7 @@ async function pickDir() {
 }
 async function receive(m, dir) {
   // 同一次传输中途断过、又接上的，收到的文件记在一起。saved：原路径 → 实际存的路径；used：已经用掉的名字
-  const root = m.resumeOf || m.id, from = `「${m.fromName}」`, rec = FT.accepted.get(root) || { from: m.from, dir, files: new Map(), renamed: [], breaks: 0, t0: 0, saved: new Map(), used: new Set() };
+  const root = m.resumeOf || m.id, from = `「${m.fromName}」`, rec = FT.accepted.get(root) || { from: m.from, dir, files: new Map(), renamed: [], breaks: 0, t0: 0, saved: new Map(), used: new Set(), mine: new Map(), saving: new Set(), sweeping: null };
   FT.accepted.set(root, rec); BG.clear(rec.t); rec.t = 0; rec.mid = m.id; if (m.resumeOf) rec.breaks++;
   if (rec.job && !rec.job.done) { rec.job.finish(); rec.quit(); BG.after(rec.job.close, 0); }   // 上一次的连接这边还没发现断了：对方已经重连，直接丢掉它
   const recSum = () => [...rec.files.values()].reduce((a, b) => a + b, 0), before = m.before ?? recSum(), totalAll = m.totalAll ?? before + m.total, allCount = m.allCount || m.count;
@@ -2157,12 +2190,12 @@ async function receive(m, dir) {
   j.onAbort = msg => {
     if (!/连接断开|没反应/.test(msg)) try { say({ t: 'cancel', why: msg }); } catch {}   // 断线不算取消，让对方自动重连
     rec.quit();
-    rec.over = why => card(root, { k: 'bad', at: Date.now(), title: `⚠ 接收${from}的文件中断：${why}`, info: part, files: [...rec.files].slice(0, FX_FILES), more: Math.max(0, rec.files.size - FX_FILES) });   // 不自动关，免得没看到
+    rec.over = why => { sweep(); card(root, { k: 'bad', at: Date.now(), title: `⚠ 接收${from}的文件中断：${why}`, info: part, files: [...rec.files].slice(0, FX_FILES), more: Math.max(0, rec.files.size - FX_FILES) }); };   // 不自动关，免得没看到
     const part = [['时间', clock()], ['收完', `${rec.files.size} / ${allCount} 个文件${where}`]];
     if (/连接断开|没反应/.test(msg) && t0) {
       card(root, { k: 'run', pct: totalAll ? Math.min(1, recSum() / totalAll) : 0, title: `连接断了，等${from}自动接上…`, amount: `已收完 ${rec.files.size} / ${allCount} 个文件` });
       rec.t = BG.after(() => { rec.t = 0; rec.over('断开后没有再接上'); }, 3 * 60e3);
-    } else if (msg === '已取消') card(root, { k: 'note', title: '已取消接收' });
+    } else if (msg === '已取消') { sweep(); card(root, { k: 'note', title: '已取消接收' }); }
     else rec.over(msg);
   };
   // Windows 不允许的字符换成 _；名字只差大小写的（Windows 当成同一个文件）自动改名，免得互相覆盖
@@ -2175,6 +2208,19 @@ async function receive(m, dir) {
     if (rec.used.has(key)) { const n = parts[parts.length - 1], dot = n.lastIndexOf('.'); let k = 2;
       do { parts[parts.length - 1] = dot > 0 ? `${n.slice(0, dot)} (${k})${n.slice(dot)}` : `${n} (${k})`; key = parts.join('/').toLowerCase(); k++; } while (rec.used.has(key)); }
     rec.used.add(key); rec.saved.set(path, parts); return parts;
+  };
+  // 浏览器存文件时会先放一个 0 字节的空文件占位，存到一半停下就会留着。只删这次自己新建的、现在还是空的；本来就有的、有内容的都不碰
+  const sweep = () => {
+    if (!rec.mine.size || rec.sweeping) return;
+    rec.sweeping = (async () => {
+      await Promise.allSettled([...rec.saving]);
+      for (const [path, d] of [...rec.mine]) {
+        if (!rec.job.done) return;   // 又接上了：接着存，不删
+        const n = rec.saved.get(path).at(-1);
+        for (let i = 0; i < 4 && rec.job.done; i++) try { if ((await (await d.getFileHandle(n)).getFile()).size === 0) await d.removeEntry(n); break; } catch (e) { if (e.name !== 'NoModificationAllowedError') break; await sleep(300); }   // 浏览器还没放手：等一下再试
+        rec.mine.delete(path);
+      }
+    })().finally(() => { rec.sweeping = null; });
   };
   // 文件夹只找一次，后面的文件接着用
   const dirs = new Map([['', Promise.resolve(dir)]]);
@@ -2190,12 +2236,17 @@ async function receive(m, dir) {
   };
   const over = f => { f.over = true; settled++; f.buf = []; f.parts.clear(); if (!j.done) { tick(); finish(); } };
   // 一个文件：凑够一批（或者收齐了）才占一个位子去存，同时最多存 FAST.files 个
-  const save = async f => {
+  const save = f => { const p = store(f); rec.saving.add(p); p.finally(() => rec.saving.delete(p)); };
+  const store = async f => {
     f.busy = true; if (free > 0) free--; else await new Promise(r => line.push(r));
     try {
       if (j.done) return;
       const parts = nameOf(f.path);
-      if (dir) f.w = await disk((async () => (await (await folder(parts.slice(0, -1))).getFileHandle(parts[parts.length - 1], { create: true })).createWritable())());
+      if (rec.sweeping) await rec.sweeping;
+      if (dir) f.w = await disk((async () => {
+        const d = await folder(parts.slice(0, -1)), n = parts[parts.length - 1]; let h;
+        try { h = await d.getFileHandle(n); } catch (e) { if (e.name !== 'NotFoundError') throw e; h = await d.getFileHandle(n, { create: true }); rec.mine.set(f.path, d); }
+        return h.createWritable(); })());
       while (!j.done) {
         if (f.n && (f.whole || f.n >= FAST.write)) { const buf = f.buf; f.fly = f.n; f.buf = []; f.n = 0;
           if (f.w) await disk(f.w.write(new Blob(buf))); else f.all.push(...buf);
@@ -2203,13 +2254,13 @@ async function receive(m, dir) {
         if (f.whole) break;
         await new Promise(r => { f.more = r; }); f.more = null;
       }
-      if (j.done) { if (f.w) f.w.abort().catch(() => {}); return; }
-      if (f.w) { const w = f.w; await disk(w.close()); f.w = null; if (j.done) return; }
+      if (j.done) { if (f.w) await f.w.abort().catch(() => {}); return; }
+      if (f.w) { const w = f.w; await disk(w.close()); f.w = null; rec.mine.delete(f.path); if (j.done) return; }
       else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(f.all)); a.download = parts.join('_'); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); f.all = []; }
       rec.files.set(f.path, f.size); if (dir && parts.join('/') !== asIs(f.path) && !rec.renamed.some(x => x[0] === f.path)) rec.renamed.push([f.path, parts.join('/')]);
       say({ t: 'fileok', path: f.path }); over(f);
     } catch (e) {
-      if (f.w) f.w.abort().catch(() => {}); f.w = null; if (j.done) return;
+      if (f.w) await f.w.abort().catch(() => {}); f.w = null; if (j.done) return;
       if (e && (e.name === 'NotFoundError' || e.name === 'QuotaExceededError')) return fatal(e);   // 文件夹没了、磁盘满了：整个停下来说清楚
       fails.push({ path: f.path, why: fsErr(e) }); f.skip = true; kept += f.n + f.fly; f.n = f.fly = 0; f.buf = [];   // 只是这个文件存不上：跳过它，别的照样收
       if (f.whole) over(f); else tick();
@@ -2239,7 +2290,7 @@ async function receive(m, dir) {
     if (j.done) return;
     miss.forEach(x => rec.files.delete(x.path));
     if (m.v >= 2) for (let i = 0; i < miss.length; i += 200) say({ t: 'miss', l: miss.slice(i, i + 200) });   // 一条消息太长发不出去，分开说
-    say({ t: 'ok', ...(m.v >= 2 ? {} : { miss }), net: way.net, dir: dir ? dir.name : '', renamed: rec.renamed.slice(0, 20) }); j.finish(); BG.clear(beat);
+    say({ t: 'ok', ...(m.v >= 2 ? {} : { miss }), net: way.net, dir: dir ? dir.name : '', renamed: rec.renamed.slice(0, 20) }); j.finish(); BG.clear(beat); sweep();   // 没存上的那几个，占位的空文件也收走
     const secs = (Date.now() - rec.t0) / 1000, size = recSum(), n = allCount;
     const info = [['时间', `${clock()} 收完`], ['大小', `${human(size)}，用时 ${dur(secs)}，平均 ${human(size / Math.max(0.5, secs))}/秒`], ['存到', dir ? `「${dir.name}」文件夹` : '浏览器的「下载」文件夹'], ['里面有', tops([...rec.files.keys()])]].filter(x => x[1]);
     if (rec.breaks) info.push(['断线', `中途断过 ${rec.breaks} 次，已自动接上`]);
