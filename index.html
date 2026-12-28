@@ -422,6 +422,7 @@ const LookPaint = (() => {
     浏览器为了省内存，刚才把这个网页停掉过，停掉时收不到文件。在浏览器设置的「性能」里，把这个网址加进不休眠的网站名单，以后就不会停了。
     <button id="sleepOk" style="margin-left:8px">知道了</button>
   </div>
+  <div id="syncWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--wbg);border:1px solid var(--wline);color:var(--wtext)"></div>
   <div id="sameWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--wbg);border:1px solid var(--wline);color:var(--wtext)"></div>
   <div id="dayWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6;background:var(--wbg);border:1px solid var(--wline);color:var(--wtext)"></div>
   <div id="expWarn" style="display:none;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:14px;line-height:1.6"></div>
@@ -1310,7 +1311,13 @@ function dayKeyOf(md) {
 }
 const b64e = str => { const u = new TextEncoder().encode(str); let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(b); };
 const b64d = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
-async function gh(path, opt = {}, cfg = SY.cfg) {
+// 连得上、但一直不回话的：到时间就算没成，好让后面排队的接着走、过一会儿再试。不然会一直挂着
+function inTime(ms, ask) {
+  const c = new AbortController(); let t;
+  return Promise.race([ask(c.signal), new Promise((_, no) => { t = BG.after(() => { no(new Error('网连得上，但一直没有回音')); c.abort(); }, ms); })]).finally(() => BG.clear(t));
+}
+const gh = (path, opt = {}, cfg = SY.cfg) => inTime(opt.method ? 60e3 : 30e3, signal => ghAsk(path, { ...opt, signal }, cfg)).then(r => { SY.deaf = false; return r; });
+async function ghAsk(path, opt, cfg) {
   const r = await fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { cache: 'no-store', ...opt,
     headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(opt.headers || {}) } });
   if (r.status === 404) return null;
@@ -1440,12 +1447,19 @@ const retryAll = () => { for (const [key, e] of SY.out) if (e.fails && !e.sendin
 addEventListener('online', retryAll);
 // 同步状态那行字：有没传上去的就一直写着，不会被「已同步」盖掉
 function syShow(okText) {
+  syWarn();
   if (okText) SY.okText = okText;
   const bad = [...SY.out.values()].filter(e => e.fails);
   if (bad.length) return syState(`⚠ ${[...new Set(bad.map(e => (e.day === SY.day ? '' : e.day.slice(5).replace('-', '.').replace(/^0/, '') + ' ') + e.name))].join('、')} 的改动还没传上去（${bad[0].why}），会自动再传`, true);
   if (SY.pullBad) return syState('同步失败：' + SY.pullBad, true);
   if (SY.out.size) return syState('正在上传…');
   syState(SY.okText || '已同步');
+}
+// 打开以后（或换了日期以后）还一次都没同步成：页面上只有这台电脑的数，别照着抄
+function syWarn() {
+  const w = $('syncWarn'), on = SY.cfg && SY.key && !SY.keyBad && SY.gotDay !== SY.day && (SY.deaf || SY.pullBad);
+  w.style.display = on ? '' : 'none';
+  if (on) w.innerHTML = `⚠ <b>还没同步好，先别抄日报。</b>${esc(SY.pullBad || '网连得上，但一直没有回音')}，现在只看得到这台电脑上的数。会自己再试，同步好了这条就没了，不用刷新。`;
 }
 const syOk = () => '已同步 ' + new Date().toTimeString().slice(0, 5);
 async function pushDay(key) {
@@ -1520,6 +1534,7 @@ function sameWarn() {
 const ghErr = e => e.status === 401 ? '密钥不对或已过期' : e.status === 403 ? e.message : e.status ? e.message : /fetch|network/i.test(e.message) ? '网断了' : e.message;
 async function pull() {
   const day = SY.day; if (!day || !SY.cfg || !SY.gid) return;
+  const nth = SY.pulls = (SY.pulls || 0) + 1;
   try {
     const list = await gh(`contents/data/${SY.gid}/${day}`);
     let changed = false; const got = [];
@@ -1549,8 +1564,8 @@ async function pull() {
     }
     if (changed) { reportEdited = false; dedupe(); renderKeep(); }
     for (const [key, m] of got) setBase(key, baseOf(m.files));
-    SY.pullBad = ''; authOk(); syShow(syOk()); sameWarn();
-  } catch (e) { SY.pullBad = ghErr(e); authBad(e); syShow(); }
+    SY.pullBad = ''; SY.deaf = false; SY.gotDay = day; SY.pulled = nth; authOk(); syShow(syOk()); sameWarn();
+  } catch (e) { if (SY.day !== day || nth < SY.pulled) return; SY.pullBad = ghErr(e); authBad(e); syShow(); }   // 早就问了、拖到现在才失败的，后来的已经同步好了就不算
 }
 // 切换到当前日期：换了日期就清空，再拉取那天的云端数据
 function syncDay() {
@@ -1564,7 +1579,7 @@ function syncDay() {
       const today = $('date').value.trim() === todayMD();
       $('tIn').value = today ? st.tIn || '' : ''; $('tOut').value = today ? st.tOut || '' : ''; SY.timesAt = 0;
     }
-    SY.day = day; SY.shas = {}; SY.base.clear(); SY.by.clear();
+    SY.day = day; SY.gotDay = ''; SY.pullBad = ''; SY.shas = {}; SY.base.clear(); SY.by.clear();
     for (const [key, e] of SY.out) if (e.base) SY.base.set(key, e.base);
     showUnsent(); dedupe(); render(); sameWarn(); syState('正在读取 ' + $('date').value + ' 的数据…');
     SY.loading = pull();
@@ -1605,14 +1620,15 @@ function checkExp() {
 setInterval(checkExp, 3600e3);
 // 第一次同步：读完、读不到都算有结果了。自动读取要等它，不然刚打开时对着空的列表读文件夹，会把云端改过的又读成文件里的样子
 SY.first = new Promise(done => { SY.firstDone = done; });
-const notForever = p => Promise.race([p, new Promise(r => setTimeout(r, 15e3))]);   // 网一直没回音的，最多等 15 秒
+// 网一直没回音的，最多等 15 秒；已经等过一次、还是没回音的，后面不再等
+const notForever = p => SY.deaf ? Promise.resolve() : new Promise((ok, no) => { const t = setTimeout(() => { SY.deaf = true; if (SY.cfg && SY.gotDay !== SY.day) syState('⚠ 还没同步好', true); syWarn(); ok(); }, 15e3); Promise.resolve(p).then(ok, no).finally(() => clearTimeout(t)); });
 const firstSync = () => notForever(SY.first.then(() => SY.loading));
 async function startSync() {
   try { await openCloud(); } finally { SY.firstDone(); }
 }
 async function openCloud() {
   clearInterval(SY.poll);
-  if (!SY.cfg || !SY.cfg.pass) { SY.cfg = SY.cfg && SY.cfg.pass ? SY.cfg : null; SY.key = null; ftStop(); syState('未开启同步'); return; }
+  if (!SY.cfg || !SY.cfg.pass) { SY.cfg = SY.cfg && SY.cfg.pass ? SY.cfg : null; SY.key = null; ftStop(); syState('未开启同步'); syWarn(); return; }
   const g = await groupOf(SY.cfg.pass); SY.gid = g.gid; SY.key = g.key; SY.keyBad = false; SY.pullBad = '';
   for (const [key, e] of SY.out) if (e.gid && e.gid !== g.gid) SY.out.delete(key);   // 换了组：上一组的不传到这一组
   loadUnsent();
