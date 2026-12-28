@@ -7,3 +7,5 @@
 - 提前打印自动标成第二天，补图单独一行，取消重打的文件自动不计，同组相接的范围自动合并
 
 网页地址：https://markyangl.github.io/print-meter-report/
+
+外观（更多 → 外观）的颜色取自公开的设计系统，许可在 `licenses.txt`，和 `index.html` 一起发布。
