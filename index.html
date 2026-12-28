@@ -438,7 +438,7 @@ const LookPaint = (() => {
       <button id="ftBtn">📁 传文件</button>
       <button id="histBtn">📅 历史</button>
       <button id="autoBtn">📂 自动读取</button>
-      <span class="more"><button id="moreBtn" aria-haspopup="true" aria-expanded="false">更多 ▾</button><span id="moreMenu" hidden><button id="lookBtn">🎨 外观</button><button id="syncBtn">☁ 同步设置</button><button id="toolsBtn">🧩 另外两个工具</button></span></span>
+      <span class="more"><button id="moreBtn" aria-haspopup="true" aria-expanded="false">更多 ▾</button><span id="moreMenu" hidden><button id="lookBtn">🎨 外观</button><button id="syncBtn">☁ 同步设置</button><button id="toolsBtn">🧩 另外两个工具</button><button id="gameBtn">🎯 小游戏</button></span></span>
     </div>
     <span class="grand">合计 <b id="grand">0.00</b> 米</span>
   </div>
@@ -1662,6 +1662,11 @@ $('moreBtn').onclick = () => showMore($('moreMenu').hidden);
 document.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('#moreBtn')) showMore(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('moreMenu').hidden) { showMore(false); $('moreBtn').focus(); } });
 $('syncBtn').onclick = () => openSync();
+// 小游戏在单独的 game.js 里，点了才下载；带上版本号，网页换了新版它也跟着换。它不碰日报、同步和传文件
+$('gameBtn').onclick = async () => {
+  if (!window.MishuGame) await new Promise(done => { const s = document.createElement('script'); s.src = 'game.js?v=' + UP.ver; s.onload = s.onerror = done; document.head.append(s); });
+  if (window.MishuGame) MishuGame.open(); else alert('小游戏没下载下来。看看网络，过一会儿再点一次。');
+};
 $('inviteCopy').onclick = async () => {
   try { await navigator.clipboard.writeText($('inviteLink').value); } catch { $('inviteLink').select(); document.execCommand('copy'); }
   $('inviteCopy').textContent = '已复制'; setTimeout(() => $('inviteCopy').textContent = '复制', 1500);
