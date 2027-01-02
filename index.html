@@ -413,7 +413,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 12.28-7</span></h1>
+  <h1>打印米数 <span id="ver" style="font-size:12px;font-weight:400;color:var(--muted)">版本 1.2-1</span></h1>
   <p class="sub">把 .tpf 文件拖到对应机器，右边自动生成日报。提前打印的，把整个「提前打印」文件夹拖进来；单独拖文件，网页看不到它在哪个文件夹。</p>
 
   <div id="warns">
@@ -469,7 +469,7 @@
         · 放在「提前打印」文件夹里的（文件夹名带「提前」就行，可以写日期，比如「提前打印12.27」），也算提前打印；自动读取时，后来才挪进去的也认。<br>
         · 编号按文件里实际有的单写：连着的写 18-20，中间缺号写 1、3、5。<br>
         · 类型手动改过以后，网页不会再自动改它。<br>
-        · 文件名带「补图」的，在该机器下合成一行「补图」，米数算进它所在机器的总计。<br>
+        · 文件名带「补图」，或放在文件夹名带「补图」的文件夹里的，在该机器下合成一行「补图」，米数算进它所在机器的总计。<br>
         · 取消后重新排版再打的文件（批次都已在别的文件里出现过）会自动标成「重打，不计」，只算原文件的长度。判断不对的话，手动勾上或去掉就行。<br>
         · 组别、范围可以在表格里直接改，日报跟着变。<br>
         · 按住文件名（前面有 ⠿）拖到另一台机器，就能把这条记录移过去。
@@ -840,6 +840,15 @@ function markEarly(f, e, mark, how) {
 function unmarkEarly(f) { f.kind = 'normal'; f.dateTag = f.oldTag || ''; delete f.dirEarly; delete f.picAuto; delete f.oldTag; return true; }
 function setKind(f, k) { if (k !== 'early' && (f.dirEarly || f.picAuto)) unmarkEarly(f); f.kind = k; f.kindManual = true; }   // 手动选的类型，以后不会自动改
 function kindOf(tags) { return tags.includes('补图') ? 'bu' : tags.includes('提前打印') ? 'early' : 'normal'; }
+// 放在文件夹名带「补图」的文件夹里的：算补图。你手动选过类型的不动
+const buDir = path => String(path || '').split(/[\\/]/).slice(0, -1).some(x => x.includes('补图'));
+function markBu(f, how) {
+  if (f.kind === 'bu' || kindByHand(f)) return false;
+  if (f.dirEarly || f.picAuto) unmarkEarly(f);
+  f.tags = [...(f.tags || []), '补图']; f.kind = 'bu'; f.dirBu = how; delete f.parts;
+  return true;
+}
+function unmarkBu(f) { f.tags = f.tags.filter(t => t !== '补图'); f.kind = kindOf(f.tags); delete f.dirBu; return true; }
 
 function nextDay(s) {
   const m = String(s).match(/^(\d{1,2})[.\-\/月](\d{1,2})/);
@@ -885,6 +894,8 @@ async function addFiles(machine, files) {
       if (same && kindByHand(old)) { rec.kind = old.kind; rec.dateTag = old.dateTag; rec.kindManual = true; } else rec.kindManual = false;
       if (ed) markEarly(rec, ed, 'dirEarly', f.fromAuto ? 'auto' : 'drag');
       else if (same && old.dirEarly && !rel.replace(/^\/+/, '').includes('/')) markEarly(rec, { dates: [old.dateTag || ''], dash: [] }, 'dirEarly', old.dirEarly);   // 单独拖进来的看不到文件夹，照上次认出来的
+      if (buDir(rel)) markBu(rec, f.fromAuto ? 'auto' : 'drag');
+      else if (same && old.dirBu && !rel.replace(/^\/+/, '').includes('/')) markBu(rec, old.dirBu);
       if (rec.kind === 'normal' && rec.picEarly && earlyDate(rec.picEarly, $('date').value.trim())) markEarly(rec, rec.picEarly, 'picAuto');
     } catch (e) { rec = { name: f.name, error: e.message || String(e), on: false }; i = machine.files.findIndex(x => sameFile(x, spot)); old = machine.files[i]; }
     // 存过一次又存的换成新的；别的文件夹里碰巧同名的是另一个文件，两个都留
@@ -2500,14 +2511,19 @@ async function followEarly(list, md, m) {
     const d = folderMD(n), future = isFuture(d, md);
     if (d !== md && (future || (!d && n.includes('提前')))) { try { await walkTpf(h, n, side); } catch {} }
   }
-  const where = new Map();
+  const where = new Map(), bu = new Map();
   for (const [it, inSide] of [...list.map(x => [x, 0]), ...side.map(x => [x, 1])]) {
     if (!names.has(it.path.split('/').pop())) continue;
     const file = await it.h.getFile(), key = file.name + '|' + file.lastModified;
     if (!known.has(key)) continue;
+    bu.set(key, bu.get(key) || buDir(it.path));
     let e = earlyDir(it.path);
     if (!e && inSide) { const d = pureMD(it.path.split('/')[0]); if (isFuture(d, md)) e = { dates: [d], dash: [] }; }
     if (e || !where.has(key)) where.set(key, e || where.get(key) || null);
+  }
+  for (const [key, inBu] of bu) {
+    const { f, mm } = known.get(key);
+    if (inBu ? markBu(f, 'auto') : mm === m && f.dirBu === 'auto' && f.kind === 'bu' && unmarkBu(f)) changed.add(mm);
   }
   for (const [key, e] of where) {
     const st = e ? '提前 ' + [...e.dates, ...e.dash].join(' ') : '', was = AU.early.get(md + '|' + key);
